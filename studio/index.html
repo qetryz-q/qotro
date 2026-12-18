@@ -129,61 +129,24 @@ out a
 
 <script>
 const DOCS = [
-  {name:"fn / return", cat:"Core", sig:"fn name(a, b: str) { ... return x }", desc:"Function definition. Compiles to native ARM64 bl/ret with full recursion and optional parameter types.", ex:"fn sq(x) {
-    return x * x
-}
-out sq(9)"},
-  {name:"loop", cat:"Core", sig:"loop cond { ... }", desc:"Universal loop. Hot loops compile directly to ARM64 registers w22..w28 with zero memory traffic.", ex:"i = 1
-s = 0
-loop i <= 10 {
-    s = s + i
-    i = i + 1
-}
-out s"},
-  {name:"if / else", cat:"Core", sig:"if cond { ... } else if cond2 { ... } else { ... }", desc:"Conditional branching. Supports ==, !=, <, >, <=, >=, and, or, not.", ex:"x = 15
-if x > 10 and x % 5 == 0 {
-    out "Match!"
-} else {
-    out "No"
-}"},
-  {name:"|>", cat:"Core", sig:"value |> fn1 |> fn2(arg)", desc:"Pipeline operator: passes the left expression as the first argument to the right function.", ex:"fn inc(x) { return x + 1 }
-out 144 |> sqrt |> inc |> clamp(0, 10)"},
-  {name:"out / in", cat:"Core", sig:"out expr  |  x = in", desc:"Universal out prints integers, strings, and arrays. in reads an integer from stdin.", ex:"out "Score: " + 42"},
-  {name:"[...], arr, push, len", cat:"Arrays", sig:"a = [1, 2] | arr(n) | push(a, v) | len(a) | a[i]", desc:"Dynamic bounds-checked arrays with automatic growth.", ex:"a = [5, 10, 15]
-push(a, 20)
-a[0] = 99
-out a
-out len(a)"},
-  {name:"cat / +", cat:"Strings", sig:"s1 + s2 | s + 42 | cat(s1, s2)", desc:"String concatenation with automatic integer-to-string conversion on +.", ex:"out "Q'" + "otro " + 3"},
-  {name:"str / num", cat:"Strings", sig:"str(n) | num(s)", desc:"Convert between integers and strings.", ex:"s = str(42)
-out "Answer: " + s
-out num("100") + 5"},
-  {name:"slen / contains", cat:"Strings", sig:"slen(s) | contains(s, sub)", desc:"String byte length and substring check (1 or 0).", ex:"s = "ARM64 JIT"
-out slen(s)
-out contains(s, "JIT")"},
-  {name:"replace", cat:"Strings", sig:"replace(s, old, new)", desc:"Replaces all occurrences of old with new.", ex:""Hello Python" |> replace("Python", "Q'otro") |> out"},
-  {name:"split", cat:"Strings", sig:"split(s, sep)", desc:"Splits a string by separator and returns a string array.", ex:"parts = split("c,rust,qotro", ",")
-out parts
-out parts[2]"},
-  {name:"read_file / write_file", cat:"Files & Net", sig:"write_file(path, text) | read_file(path) | file_exists(path)", desc:"One-line file read, write, and existence check.", ex:"write_file("demo_note.txt", "Saved from Q'otro!")
-out file_exists("demo_note.txt")
-read_file("demo_note.txt") |> out"},
-  {name:"json_get / json_num", cat:"Files & Net", sig:"json_get(json, "a.b") | json_num(json, "key")", desc:"Built-in zero-dependency JSON parser supporting nested dot-paths.", ex:"j = "{\"user\":{\"name\":\"Q'otro\",\"lvl\":99}}"
-j |> json_get("user.name") |> out
-out json_num(j, "user.lvl")"},
-  {name:"http_get", cat:"Files & Net", sig:"http_get(url)", desc:"Built-in HTTP/HTTPS GET request in one line.", ex:"r = http_get("https://api.github.com/repos/qetryz-q/qotro")
-r |> json_get("full_name") |> out"},
-  {name:"exec", cat:"Files & Net", sig:"exec(cmd)", desc:"Runs a shell command and returns its stdout as a string.", ex:"exec("uname -m") |> out"},
-  {name:"time_ms / sleep", cat:"Time & Math", sig:"time_ms() | sleep(ms)", desc:"Monotonic millisecond timer from program start and sleep.", ex:"t0 = time_ms()
-sleep(25)
-out time_ms() - t0"},
-  {name:"rand", cat:"Time & Math", sig:"rand(lo, hi)", desc:"Random integer in [lo, hi] with automatic seeding.", ex:"out rand(1, 100)
-out rand(1, 100)"},
-  {name:"abs / min / max / clamp / sqrt", cat:"Time & Math", sig:"abs(x) | min(a,b) | max(a,b) | clamp(x,lo,hi) | sqrt(x)", desc:"Built-in math utilities with zero imports.", ex:"out abs(-42)
-out min(7, 3)
-out max(7, 3)
-out clamp(150, 0, 100)
-out sqrt(256)"}
+  {name:"fn / return", cat:"Core", sig:"fn name(a, b: str) { ... return x }", desc:"Function definition. Compiles to native ARM64 bl/ret with full recursion and optional parameter types.", ex:"fn sq(x) {\n    return x * x\n}\nout sq(9)"},
+  {name:"loop", cat:"Core", sig:"loop cond { ... }", desc:"Universal loop. Hot loops compile directly to ARM64 registers w22..w28 with zero memory traffic.", ex:"i = 1\ns = 0\nloop i <= 10 {\n    s = s + i\n    i = i + 1\n}\nout s"},
+  {name:"if / else", cat:"Core", sig:"if cond { ... } else if cond2 { ... } else { ... }", desc:"Conditional branching. Supports ==, !=, <, >, <=, >=, and, or, not.", ex:"x = 15\nif x > 10 and x % 5 == 0 {\n    out \"Match!\"\n} else {\n    out \"No\"\n}"},
+  {name:"|>", cat:"Core", sig:"value |> fn1 |> fn2(arg)", desc:"Pipeline operator: passes the left expression as the first argument to the right function.", ex:"fn inc(x) { return x + 1 }\nout 144 |> sqrt |> inc |> clamp(0, 10)"},
+  {name:"out / in", cat:"Core", sig:"out expr  |  x = in", desc:"Universal out prints integers, strings, and arrays. in reads an integer from stdin.", ex:"out \"Score: \" + 42"},
+  {name:"[...], arr, push, len", cat:"Arrays", sig:"a = [1, 2] | arr(n) | push(a, v) | len(a) | a[i]", desc:"Dynamic bounds-checked arrays with automatic growth.", ex:"a = [5, 10, 15]\npush(a, 20)\na[0] = 99\nout a\nout len(a)"},
+  {name:"cat / +", cat:"Strings", sig:"s1 + s2 | s + 42 | cat(s1, s2)", desc:"String concatenation with automatic integer-to-string conversion on +.", ex:"out \"Q'\" + \"otro \" + 3"},
+  {name:"str / num", cat:"Strings", sig:"str(n) | num(s)", desc:"Convert between integers and strings.", ex:"s = str(42)\nout \"Answer: \" + s\nout num(\"100\") + 5"},
+  {name:"slen / contains", cat:"Strings", sig:"slen(s) | contains(s, sub)", desc:"String byte length and substring check (1 or 0).", ex:"s = \"ARM64 JIT\"\nout slen(s)\nout contains(s, \"JIT\")"},
+  {name:"replace", cat:"Strings", sig:"replace(s, old, new)", desc:"Replaces all occurrences of old with new.", ex:"\"Hello Python\" |> replace(\"Python\", \"Q'otro\") |> out"},
+  {name:"split", cat:"Strings", sig:"split(s, sep)", desc:"Splits a string by separator and returns a string array.", ex:"parts = split(\"c,rust,qotro\", \",\")\nout parts\nout parts[2]"},
+  {name:"read_file / write_file", cat:"Files & Net", sig:"write_file(path, text) | read_file(path) | file_exists(path)", desc:"One-line file read, write, and existence check.", ex:"write_file(\"demo_note.txt\", \"Saved from Q'otro!\")\nout file_exists(\"demo_note.txt\")\nread_file(\"demo_note.txt\") |> out"},
+  {name:"json_get / json_num", cat:"Files & Net", sig:"json_get(json, \"a.b\") | json_num(json, \"key\")", desc:"Built-in zero-dependency JSON parser supporting nested dot-paths.", ex:"j = \"{\\\"user\\\":{\\\"name\\\":\\\"Q'otro\\\",\\\"lvl\\\":99}}\"\nj |> json_get(\"user.name\") |> out\nout json_num(j, \"user.lvl\")"},
+  {name:"http_get", cat:"Files & Net", sig:"http_get(url)", desc:"Built-in HTTP/HTTPS GET request in one line.", ex:"r = http_get(\"https://api.github.com/repos/qetryz-q/qotro\")\nr |> json_get(\"full_name\") |> out"},
+  {name:"exec", cat:"Files & Net", sig:"exec(cmd)", desc:"Runs a shell command and returns its stdout as a string.", ex:"exec(\"uname -m\") |> out"},
+  {name:"time_ms / sleep", cat:"Time & Math", sig:"time_ms() | sleep(ms)", desc:"Monotonic millisecond timer from program start and sleep.", ex:"t0 = time_ms()\nsleep(25)\nout time_ms() - t0"},
+  {name:"rand", cat:"Time & Math", sig:"rand(lo, hi)", desc:"Random integer in [lo, hi] with automatic seeding.", ex:"out rand(1, 100)\nout rand(1, 100)"},
+  {name:"abs / min / max / clamp / sqrt", cat:"Time & Math", sig:"abs(x) | min(a,b) | max(a,b) | clamp(x,lo,hi) | sqrt(x)", desc:"Built-in math utilities with zero imports.", ex:"out abs(-42)\nout min(7, 3)\nout max(7, 3)\nout clamp(150, 0, 100)\nout sqrt(256)"}
 ];
 
 const KEYWORDS = new Set(["fn","if","else","loop","return","out","in","and","or","not"]);
@@ -209,8 +172,7 @@ let examplesMap = {};
 
 function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 
-const TOKEN_RE = /(#[^
-]*)|("(?:\.|[^"\])*")|(\|>|==|!=|<=|>=|[+\-*/%<>]=?)|(\d+)|([A-Za-z_][A-Za-z0-9_]*)/g;
+const TOKEN_RE = /(#[^\n]*)|("(?:\\.|[^"\\])*")|(\|>|==|!=|<=|>=|[+\-*/%<>]=?)|(\b\d+\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
 function highlight(src){
   let out = "", last = 0, m;
   TOKEN_RE.lastIndex = 0;
@@ -230,8 +192,7 @@ function highlight(src){
     last = TOKEN_RE.lastIndex;
   }
   out += esc(src.slice(last));
-  if(src.endsWith("
-")) out += " ";
+  if(src.endsWith("\n")) out += " ";
   return out;
 }
 
@@ -250,7 +211,7 @@ function updateHint(){
   while(r < v.length && /[A-Za-z0-9_]/.test(v[r])) r++;
   const word = v.slice(l, r);
   if(!word) return;
-  const re = new RegExp('\b' + word.replace(/[.*+?^${}()|[\]\]/g,'\$&') + '\b');
+  const re = new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '\\b');
   const doc = DOCS.find(d => re.test(d.sig) || re.test(d.name));
   if(doc) hintBar.innerHTML = `<b>${esc(doc.sig)}</b> — ${esc(doc.desc)}`;
 }
@@ -291,17 +252,12 @@ async function runCode(){
         statSpeed.textContent = `JIT ${k}x faster`;
         statSpeed.style.display = "inline-block";
       }
-      outEl.textContent = `=== ARM64 JIT (${d.jit.ms} ms) ===
-${d.jit.stdout}${d.jit.stderr}
-=== VM (${d.vm.ms} ms) ===
-${d.vm.stdout}${d.vm.stderr}`;
+      outEl.textContent = `=== ARM64 JIT (${d.jit.ms} ms) ===\n${d.jit.stdout}${d.jit.stderr}\n=== VM (${d.vm.ms} ms) ===\n${d.vm.stdout}${d.vm.stderr}`;
     } else {
       const cur = d[mode];
       statTime.textContent = `${mode.toUpperCase()}: ${cur.ms} ms`;
       if(cur.stderr && !cur.stdout) outEl.className = "err";
-      outEl.textContent = (cur.stdout || "") + (cur.stderr ? "
-[stderr]
-" + cur.stderr : "") || "(empty output)";
+      outEl.textContent = (cur.stdout || "") + (cur.stderr ? "\n[stderr]\n" + cur.stderr : "") || "(empty output)";
     }
   }catch(err){
     outEl.className="err";
@@ -329,15 +285,11 @@ function renderDocs(){
         <button class="btn-cmp btn-try">Try</button>
       </div>`;
     el.querySelector(".btn-ins").onclick = () => {
-      codeEl.value = codeEl.value.trimEnd() + "
-
-" + d.ex + "
-";
+      codeEl.value = codeEl.value.trimEnd() + "\n\n" + d.ex + "\n";
       syncHL(); switchTab("ed");
     };
     el.querySelector(".btn-try").onclick = () => {
-      codeEl.value = d.ex + "
-";
+      codeEl.value = d.ex + "\n";
       syncHL(); switchTab("ed"); runCode();
     };
     docList.appendChild(el);
