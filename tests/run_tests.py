@@ -7,6 +7,8 @@ BIN = os.path.join(ROOT, "qotro")
 CASES = [
     ("str_out", 'i = "arbuz"\nout i\n', "arbuz\n"),
     ("str_concat", 'i = "arbuz"\nout i + " " + str(2)\n', "arbuz 2\n"),
+    ("str_plus_int", 'i = "arbuz"\nout i + 2\nout 2 + i\n', "arbuz2\n2arbuz\n"),
+    ("str_of_str", 'out str("arbuz") + str("nevh")\n', "arbuznevh\n"),
     ("str_eq", 'out "arbuz" == "arbuz"\nout "arbuz" == "melon"\nout "arbuz" != "melon"\n', "1\n0\n1\n"),
     ("arr_out", 'a = [10, 20, 30]\nout a\n', "[10, 20, 30]\n"),
     ("str_arr_out", 'p = split("a,b,c", ",")\nout p\nout p[1]\n', '["a", "b", "c"]\nb\n'),
@@ -21,11 +23,12 @@ CASES = [
 ]
 
 ERR_CASES = [
-    ("err_str_plus_int", 'i = "arbuz"\nout i + 2\n', "Ошибка типа"),
+    ("err_str_minus_int", 'i = "arbuz"\nout i - 2\n', "Ошибка типа"),
     ("err_str_cmp_int", 'out "a" == 1\n', "Ошибка типа"),
     ("err_wrong_argc", 'fn add(a, b) { return a + b }\nout add(1)\n', "ожидает 2 арг"),
     ("err_unclosed_str", 's = "oops\n', "незакрытая строка"),
     ("err_arr_type", 'a = [1, 2]\na[0] = "x"\n', "Ошибка типа"),
+    ("err_undeclared", 'i = str(arbuz)\n', "не объявлена"),
 ]
 
 def run(code, jit):

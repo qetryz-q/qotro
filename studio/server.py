@@ -20,7 +20,8 @@ def run_qotro(path: str, use_jit: bool, stdin_data: str):
             cmd,
             input=stdin_data,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5.0,
             cwd=ROOT,
         )

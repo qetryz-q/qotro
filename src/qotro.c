@@ -99,7 +99,17 @@ static void next_tok(void) {
     else if (c == '=') { if (*src == '=') { src++; cur.type = TOK_EQEQ; } else cur.type = TOK_EQ; }
     else if (c == '!' && *src == '=') { src++; cur.type = TOK_NEQ; }
     else if (c == '|' && *src == '>') { src++; cur.type = TOK_PIPE; }
-    else { fprintf(stderr, "Неизвестный символ: '%c'\n", c); exit(1); }
+    else {
+        if ((unsigned char)c >= 0x80) {
+            const char *u = src - 1;
+            int ulen = 1;
+            while (((unsigned char)u[ulen] & 0xC0) == 0x80) ulen++;
+            fprintf(stderr, "Неизвестный символ: '%.*s'\n", ulen, u);
+        } else {
+            fprintf(stderr, "Неизвестный символ: '%c'\n", c);
+        }
+        exit(1);
+    }
 }
 
 static void skip_nl(void) { while (cur.type == TOK_NL) next_tok(); }
@@ -123,7 +133,7 @@ typedef enum {
     BI_CONTAINS, BI_REPLACE, BI_SPLIT,
     BI_READ_FILE, BI_WRITE_FILE, BI_FILE_EXISTS,
     BI_JSON_GET, BI_JSON_NUM, BI_HTTP_GET, BI_EXEC,
-    BI_STREQ, BI_OUT_ARRI, BI_OUT_ARRS
+    BI_STREQ, BI_OUT_ARRI, BI_OUT_ARRS, BI_INT_CAT
 } BuiltinId;
 
 /* ===== ВСТРОЕННЫЙ РАНТАЙМ (МАССИВЫ, СТРОКИ, ФАЙЛЫ, JSON, HTTP) ===== */
@@ -423,6 +433,7 @@ static int q_builtin(int id, int a, int b, int c) {
         case BI_HTTP_GET: return q_http_get(a);
         case BI_EXEC: return q_exec(a);
         case BI_STREQ: return strcmp(q_cstr(a), q_cstr(b)) == 0 ? 1 : 0;
+        case BI_INT_CAT: { char buf[32]; int n = snprintf(buf, sizeof(buf), "%d", a); return q_str_cat(q_str_new(buf, n), b); }
         case BI_OUT_ARRI: {
             printf("[");
             if (a >= 0 && a < q_acount) {
@@ -486,10 +497,26 @@ static QType builtin_ret_type(int bid) {
 
 static int emit(int x) { code[clen] = x; return clen++; }
 
-static int var_id(const char *s, int len) {
+static int var_find(const char *s, int len) {
     if (len > 31) len = 31;
     for (int i = 0; i < vcount; i++)
         if ((int)strlen(var_names[i]) == len && !memcmp(var_names[i], s, (size_t)len)) return i;
+    return -1;
+}
+
+static int var_require(const char *s, int len) {
+    int id = var_find(s, len);
+    if (id < 0) {
+        fprintf(stderr, "Ошибка: переменная '%.*s' не объявлена (если это текст, возьми в кавычки \"%.*s\")\n", len, s, len, s);
+        exit(1);
+    }
+    return id;
+}
+
+static int var_id(const char *s, int len) {
+    int id = var_find(s, len);
+    if (id >= 0) return id;
+    if (len > 31) len = 31;
     memcpy(var_names[vcount], s, (size_t)len); var_names[vcount][len] = '\0';
     var_types[vcount] = TY_INT;
     return vcount++;
@@ -518,14 +545,16 @@ static QType emit_call_by_name(const char *ns, int nl, int extra_argc) {
         exit(1);
     }
     int argc = extra_argc;
+    QType arg0_t = TY_INT;
     if (cur.type == TOK_LPAREN) {
         next_tok();
         if (cur.type != TOK_RPAREN) {
-            parse_expr(); argc++;
+            arg0_t = parse_expr(); argc++;
             while (cur.type == TOK_COMMA) { next_tok(); parse_expr(); argc++; }
         }
         expect(TOK_RPAREN, "')'");
     }
+    if (bi == BI_STR && argc == 1 && arg0_t == TY_STR) return TY_STR;
     if (fi >= 0) {
         if (argc != fns[fi].pcount) {
             fprintf(stderr, "Ошибка: функция '%s' ожидает %d арг., передано %d\n", fns[fi].name, fns[fi].pcount, argc);
@@ -569,7 +598,7 @@ static QType parse_primary(void) {
     else if (cur.type == TOK_IDENT) {
         const char *ns = cur.start; int nl = cur.len; next_tok();
         if (cur.type == TOK_LPAREN) t = emit_call_by_name(ns, nl, 0);
-        else { int vid = var_id(ns, nl); emit(OP_LOAD); emit(vid); t = var_types[vid]; }
+        else { int vid = var_require(ns, nl); emit(OP_LOAD); emit(vid); t = var_types[vid]; }
     } else { fprintf(stderr, "Ожидалось выражение\n"); exit(1); }
 
     while (cur.type == TOK_LBRACKET) {
@@ -613,11 +642,18 @@ static QType parse_add(void) {
         if (op == TOK_PLUS && lt == TY_STR && rt == TY_STR) {
             emit(OP_BUILTIN); emit(BI_CAT); emit(2);
             lt = TY_STR;
+        } else if (op == TOK_PLUS && lt == TY_STR && rt == TY_INT) {
+            emit(OP_BUILTIN); emit(BI_STR); emit(1);
+            emit(OP_BUILTIN); emit(BI_CAT); emit(2);
+            lt = TY_STR;
+        } else if (op == TOK_PLUS && lt == TY_INT && rt == TY_STR) {
+            emit(OP_BUILTIN); emit(BI_INT_CAT); emit(2);
+            lt = TY_STR;
         } else if (lt == TY_INT && rt == TY_INT) {
             emit(op == TOK_PLUS ? OP_ADD : OP_SUB);
             lt = TY_INT;
         } else {
-            fprintf(stderr, "Ошибка типа: нельзя складывать/вычитать строку и число (для склейки используй str(...))\n");
+            fprintf(stderr, "Ошибка типа: нельзя вычитать строку\n");
             exit(1);
         }
     }
@@ -773,7 +809,7 @@ static void parse_stmt(void) {
             var_types[vid] = t;
             emit(OP_STORE); emit(vid);
         } else if (cur.type == TOK_LBRACKET) {
-            int vid = var_id(ns, nl);
+            int vid = var_require(ns, nl);
             emit(OP_LOAD); emit(vid);
             next_tok(); parse_expr(); expect(TOK_RBRACKET, "']'");
             expect(TOK_EQ, "'='");
@@ -789,7 +825,7 @@ static void parse_stmt(void) {
             parse_pipe_tail(t);
             emit(OP_POP);
         } else if (cur.type == TOK_PIPE) {
-            int vid = var_id(ns, nl);
+            int vid = var_require(ns, nl);
             emit(OP_LOAD); emit(vid);
             parse_pipe_tail(var_types[vid]);
             emit(OP_POP);
