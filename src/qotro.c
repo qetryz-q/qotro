@@ -275,45 +275,180 @@ static void run_vm(void) {
 static void jit_print(int x) { printf("%d\n", x); }
 
 #if defined(__aarch64__)
+#define REG_LOCALS 7 /* w22..w28 */
+
 static uint32_t jbuf[65536];
 static int jlen = 0;
-static int bc_to_jit[MAX_CODE];
+static int bc_to_jit[MAX_CODE + 1];
+static uint8_t is_target[MAX_CODE + 1];
 
 static void je(uint32_t insn) { jbuf[jlen++] = insn; }
 
+static void emit_stp_x_pre(int t1, int t2, int rn, int imm) {
+    je(0xA9800000u | (((uint32_t)(imm / 8) & 0x7Fu) << 15) | ((uint32_t)t2 << 10) | ((uint32_t)rn << 5) | (uint32_t)t1);
+}
+static void emit_stp_x(int t1, int t2, int rn, int imm) {
+    je(0xA9000000u | (((uint32_t)(imm / 8) & 0x7Fu) << 15) | ((uint32_t)t2 << 10) | ((uint32_t)rn << 5) | (uint32_t)t1);
+}
+static void emit_ldp_x(int t1, int t2, int rn, int imm) {
+    je(0xA9400000u | (((uint32_t)(imm / 8) & 0x7Fu) << 15) | ((uint32_t)t2 << 10) | ((uint32_t)rn << 5) | (uint32_t)t1);
+}
+static void emit_ldp_x_post(int t1, int t2, int rn, int imm) {
+    je(0xA8C00000u | (((uint32_t)(imm / 8) & 0x7Fu) << 15) | ((uint32_t)t2 << 10) | ((uint32_t)rn << 5) | (uint32_t)t1);
+}
+
 static void emit_mov_w(int rd, uint32_t val) {
-    je(0x52800000u | ((val & 0xFFFFu) << 5) | rd);          /* movz wRd, #lo16 */
+    je(0x52800000u | ((val & 0xFFFFu) << 5) | (uint32_t)rd); /* movz wRd, #lo16 */
     if (val >> 16)
-        je(0x72A00000u | (((val >> 16) & 0xFFFFu) << 5) | rd); /* movk wRd, #hi16, lsl #16 */
+        je(0x72A00000u | (((val >> 16) & 0xFFFFu) << 5) | (uint32_t)rd); /* movk wRd, #hi16, lsl #16 */
+}
+
+static void emit_mov_wr(int rd, int rm) {
+    if (rd != rm) je(0x2A0003E0u | ((uint32_t)rm << 16) | (uint32_t)rd); /* mov wRd, wRm */
 }
 
 static void emit_push_w(int rt) {
-    je(0xB9000280u | rt); /* str wRt, [x20] */
-    je(0x91001294u);      /* add x20, x20, #4 */
+    je(0xB9000280u | (uint32_t)rt); /* str wRt, [x20] */
+    je(0x91001294u);                /* add x20, x20, #4 */
 }
 
 static void emit_pop_w(int rt) {
-    je(0xD1001294u);      /* sub x20, x20, #4 */
-    je(0xB9400280u | rt); /* ldr wRt, [x20] */
+    je(0xD1001294u);                /* sub x20, x20, #4 */
+    je(0xB9400280u | (uint32_t)rt); /* ldr wRt, [x20] */
 }
 
-typedef struct { int jpos; int target_bc; int is_jz; } Patch;
+static int load_local_to(int slot, int tmp_reg) {
+    if (slot < REG_LOCALS) return 22 + slot;
+    je(0xB9400260u | ((uint32_t)slot << 10) | (uint32_t)tmp_reg);
+    return tmp_reg;
+}
+
+
+static void emit_add_x_imm(int rd, int rn, int imm12) {
+    je(0x91000000u | (((uint32_t)imm12 & 0xFFFu) << 10) | ((uint32_t)rn << 5) | (uint32_t)rd);
+}
+static void emit_sub_x_imm(int rd, int rn, int imm12) {
+    je(0xD1000000u | (((uint32_t)imm12 & 0xFFFu) << 10) | ((uint32_t)rn << 5) | (uint32_t)rd);
+}
+
+enum { PATCH_B = 0, PATCH_BL = 1, PATCH_BC = 2 };
+typedef struct { int jpos; int target_bc; int kind; int cond; } Patch;
 static Patch patches[2048];
 static int pcount = 0;
 
+static void mark_targets(void) {
+    memset(is_target, 0, sizeof(is_target));
+    for (int f = 0; f < fcount; f++) is_target[fns[f].addr] = 1;
+    for (int i = 0; i < clen; ) {
+        int op = code[i++];
+        if (op == OP_CONST || op == OP_LOAD || op == OP_STORE) i++;
+        else if (op == OP_JMP || op == OP_JZ) { is_target[code[i++]] = 1; }
+        else if (op == OP_CALL) i += 2;
+    }
+}
+
+static int can_fuse(int from, int to) {
+    for (int k = from + 1; k < to; k++) if (is_target[k]) return 0;
+    return 1;
+}
+
 static void run_jit(void) {
     jlen = 0; pcount = 0;
+    mark_targets();
 
-    /* Пролог: сохраняем x19, x20, x21, x30 */
-    je(0xA9BD4FF4u); /* stp x20, x19, [sp, #-48]! */
-    je(0xA9017BF5u); /* stp x21, x30, [sp, #16] */
+    /* Пролог: сохраняем x19..x28 и x30 (96 байт, выравнивание 16) */
+    emit_stp_x_pre(19, 20, 31, -96);
+    emit_stp_x(21, 22, 31, 16);
+    emit_stp_x(23, 24, 31, 32);
+    emit_stp_x(25, 26, 31, 48);
+    emit_stp_x(27, 28, 31, 64);
+    emit_stp_x(30, 31, 31, 80);
+
     /* x0 = locals, x1 = stack, x2 = jit_print */
     je(0xAA0003F3u); /* mov x19, x0 */
     je(0xAA0103F4u); /* mov x20, x1 */
     je(0xAA0203F5u); /* mov x21, x2 */
+    for (int r = 0; r < REG_LOCALS; r++) emit_mov_w(22 + r, 0);
 
     for (int i = 0; i < clen; ) {
         bc_to_jit[i] = jlen;
+
+        /* Паттерн 1: OP_CONST c; OP_STORE dst */
+        if (i + 3 < clen && code[i] == OP_CONST && code[i + 2] == OP_STORE && can_fuse(i, i + 4)) {
+            uint32_t c = (uint32_t)code[i + 1];
+            int dst = code[i + 3];
+            if (dst < REG_LOCALS) emit_mov_w(22 + dst, c);
+            else { emit_mov_w(0, c); je(0xB9000260u | ((uint32_t)dst << 10)); }
+            i += 4;
+            continue;
+        }
+
+        /* Паттерн 2: OP_LOAD a; OP_LOAD b; OP_ADD/SUB/MUL; OP_STORE dst */
+        if (i + 6 < clen && code[i] == OP_LOAD && code[i + 2] == OP_LOAD &&
+            (code[i + 4] == OP_ADD || code[i + 4] == OP_SUB || code[i + 4] == OP_MUL) &&
+            code[i + 5] == OP_STORE && can_fuse(i, i + 7)) {
+            int ra = load_local_to(code[i + 1], 0);
+            int rb = load_local_to(code[i + 3], 1);
+            int dst = code[i + 6];
+            int rd = (dst < REG_LOCALS) ? (22 + dst) : 0;
+            int alu = code[i + 4];
+            if (alu == OP_ADD) je(0x0B000000u | ((uint32_t)rb << 16) | ((uint32_t)ra << 5) | (uint32_t)rd);
+            else if (alu == OP_SUB) je(0x4B000000u | ((uint32_t)rb << 16) | ((uint32_t)ra << 5) | (uint32_t)rd);
+            else je(0x1B007C00u | ((uint32_t)rb << 16) | ((uint32_t)ra << 5) | (uint32_t)rd);
+            if (dst >= REG_LOCALS) je(0xB9000260u | ((uint32_t)dst << 10) | (uint32_t)rd);
+            i += 7;
+            continue;
+        }
+
+        /* Паттерн 3: OP_LOAD a; OP_CONST c; OP_ADD/SUB; OP_STORE dst */
+        if (i + 6 < clen && code[i] == OP_LOAD && code[i + 2] == OP_CONST &&
+            (code[i + 4] == OP_ADD || code[i + 4] == OP_SUB) &&
+            code[i + 5] == OP_STORE && can_fuse(i, i + 7)) {
+            int ra = load_local_to(code[i + 1], 0);
+            int c = code[i + 3];
+            int alu = code[i + 4];
+            int dst = code[i + 6];
+            int rd = (dst < REG_LOCALS) ? (22 + dst) : 0;
+            if (c >= 0 && c <= 4095) {
+                uint32_t base = (alu == OP_ADD) ? 0x11000000u : 0x51000000u;
+                je(base | (((uint32_t)c & 0xFFFu) << 10) | ((uint32_t)ra << 5) | (uint32_t)rd);
+            } else {
+                emit_mov_w(1, (uint32_t)c);
+                uint32_t base = (alu == OP_ADD) ? 0x0B000000u : 0x4B000000u;
+                je(base | (1u << 16) | ((uint32_t)ra << 5) | (uint32_t)rd);
+            }
+            if (dst >= REG_LOCALS) je(0xB9000260u | ((uint32_t)dst << 10) | (uint32_t)rd);
+            i += 7;
+            continue;
+        }
+
+        /* Паттерн 4: OP_LOAD a; (OP_CONST c | OP_LOAD b); OP_EQ/NEQ/LT/GT; OP_JZ target */
+        if (i + 6 < clen && code[i] == OP_LOAD &&
+            (code[i + 2] == OP_CONST || code[i + 2] == OP_LOAD) &&
+            (code[i + 4] == OP_EQ || code[i + 4] == OP_NEQ || code[i + 4] == OP_LT || code[i + 4] == OP_GT) &&
+            code[i + 5] == OP_JZ && can_fuse(i, i + 7)) {
+            int ra = load_local_to(code[i + 1], 0);
+            if (code[i + 2] == OP_CONST) {
+                int c = code[i + 3];
+                if (c >= 0 && c <= 4095) {
+                    je(0x7100001Fu | (((uint32_t)c & 0xFFFu) << 10) | ((uint32_t)ra << 5));
+                } else {
+                    emit_mov_w(1, (uint32_t)c);
+                    je(0x6B00001Fu | (1u << 16) | ((uint32_t)ra << 5));
+                }
+            } else {
+                int rb = load_local_to(code[i + 3], 1);
+                je(0x6B00001Fu | ((uint32_t)rb << 16) | ((uint32_t)ra << 5));
+            }
+            int cmp = code[i + 4];
+            /* Инвертированное условие для JZ: EQ->NE(1), NEQ->EQ(0), LT->GE(10), GT->LE(13) */
+            int cond = (cmp == OP_EQ) ? 1 : (cmp == OP_NEQ) ? 0 : (cmp == OP_LT) ? 10 : 13;
+            patches[pcount++] = (Patch){ jlen, code[i + 6], PATCH_BC, cond };
+            je(0x54000000u);
+            i += 7;
+            continue;
+        }
+
         int op = code[i++];
         switch (op) {
             case OP_CONST:
@@ -322,14 +457,14 @@ static void run_jit(void) {
                 break;
             case OP_LOAD: {
                 int slot = code[i++];
-                je(0xB9400260u | ((uint32_t)slot << 10)); /* ldr w0, [x19, #slot*4] */
-                emit_push_w(0);
+                int r = load_local_to(slot, 0);
+                emit_push_w(r);
                 break;
             }
             case OP_STORE: {
                 int slot = code[i++];
-                emit_pop_w(0);
-                je(0xB9000260u | ((uint32_t)slot << 10)); /* str w0, [x19, #slot*4] */
+                if (slot < REG_LOCALS) emit_pop_w(22 + slot);
+                else { emit_pop_w(0); je(0xB9000260u | ((uint32_t)slot << 10)); }
                 break;
             }
             case OP_ADD:
@@ -354,37 +489,59 @@ static void run_jit(void) {
                 break;
             case OP_EQ:
                 emit_pop_w(1); emit_pop_w(0);
-                je(0x6B01001Fu); /* cmp w0, w1 */
-                je(0x1A9F17E0u); /* cset w0, eq */
+                je(0x6B01001Fu); je(0x1A9F17E0u); /* cmp + cset eq */
                 emit_push_w(0);
                 break;
             case OP_NEQ:
                 emit_pop_w(1); emit_pop_w(0);
-                je(0x6B01001Fu);
-                je(0x1A9F07E0u); /* cset w0, ne */
+                je(0x6B01001Fu); je(0x1A9F07E0u); /* cmp + cset ne */
                 emit_push_w(0);
                 break;
             case OP_LT:
                 emit_pop_w(1); emit_pop_w(0);
-                je(0x6B01001Fu);
-                je(0x1A9FA7E0u); /* cset w0, lt */
+                je(0x6B01001Fu); je(0x1A9FA7E0u); /* cmp + cset lt */
                 emit_push_w(0);
                 break;
             case OP_GT:
                 emit_pop_w(1); emit_pop_w(0);
-                je(0x6B01001Fu);
-                je(0x1A9FD7E0u); /* cset w0, gt */
+                je(0x6B01001Fu); je(0x1A9FD7E0u); /* cmp + cset gt */
                 emit_push_w(0);
                 break;
             case OP_JMP:
-                patches[pcount++] = (Patch){ jlen, code[i++], 0 };
-                je(0x14000000u); /* b <patched> */
+                patches[pcount++] = (Patch){ jlen, code[i++], PATCH_B, 0 };
+                je(0x14000000u);
                 break;
             case OP_JZ:
                 emit_pop_w(0);
                 je(0x7100001Fu); /* cmp w0, #0 */
-                patches[pcount++] = (Patch){ jlen, code[i++], 1 };
-                je(0x54000000u); /* b.eq <patched> */
+                patches[pcount++] = (Patch){ jlen, code[i++], PATCH_BC, 0 };
+                je(0x54000000u);
+                break;
+            case OP_CALL: {
+                int fi = code[i++], argc = code[i++];
+                Fn *f = &fns[fi];
+                /* Сбрасываем регистровые локальные переменные вызывающего в кадр */
+                for (int r = 0; r < REG_LOCALS; r++)
+                    je(0xB9000260u | ((uint32_t)r << 10) | (uint32_t)(22 + r));
+                emit_add_x_imm(19, 19, MAX_LOCALS * 4);
+                /* Раскладываем аргументы со стека в параметры функции */
+                for (int k = argc - 1; k >= 0; k--) {
+                    int slot = f->params[k];
+                    if (slot < REG_LOCALS) emit_pop_w(22 + slot);
+                    else { emit_pop_w(0); je(0xB9000260u | ((uint32_t)slot << 10)); }
+                }
+                emit_stp_x_pre(30, 31, 31, -16);
+                patches[pcount++] = (Patch){ jlen, f->addr, PATCH_BL, 0 };
+                je(0x94000000u); /* bl <patched> */
+                emit_ldp_x_post(30, 31, 31, 16);
+                emit_sub_x_imm(19, 19, MAX_LOCALS * 4);
+                /* Восстанавливаем регистровые локальные переменные вызывающего */
+                for (int r = 0; r < REG_LOCALS; r++)
+                    je(0xB9400260u | ((uint32_t)r << 10) | (uint32_t)(22 + r));
+                break;
+            }
+            case OP_RET:
+                je(0xD65F03C0u); /* ret */
                 break;
             case OP_OUT:
                 emit_pop_w(0);
@@ -400,18 +557,25 @@ static void run_jit(void) {
     }
 
 done_emit:
+    bc_to_jit[clen] = jlen;
     /* Эпилог */
-    je(0xA9417BF5u); /* ldp x21, x30, [sp, #16] */
-    je(0xA8C34FF4u); /* ldp x20, x19, [sp], #48 */
+    emit_ldp_x(30, 31, 31, 80);
+    emit_ldp_x(27, 28, 31, 64);
+    emit_ldp_x(25, 26, 31, 48);
+    emit_ldp_x(23, 24, 31, 32);
+    emit_ldp_x(21, 22, 31, 16);
+    emit_ldp_x_post(19, 20, 31, 96);
     je(0xD65F03C0u); /* ret */
 
-    /* Патчим переходы */
+    /* Патчим переходы и вызовы */
     for (int k = 0; k < pcount; k++) {
         int off = bc_to_jit[patches[k].target_bc] - patches[k].jpos;
-        if (!patches[k].is_jz)
-            jbuf[patches[k].jpos] = 0x14000000u | (off & 0x03FFFFFFu);
+        if (patches[k].kind == PATCH_B)
+            jbuf[patches[k].jpos] = 0x14000000u | ((uint32_t)off & 0x03FFFFFFu);
+        else if (patches[k].kind == PATCH_BL)
+            jbuf[patches[k].jpos] = 0x94000000u | ((uint32_t)off & 0x03FFFFFFu);
         else
-            jbuf[patches[k].jpos] = 0x54000000u | ((off & 0x7FFFFu) << 5) | 0u; /* b.eq */
+            jbuf[patches[k].jpos] = 0x54000000u | (((uint32_t)off & 0x7FFFFu) << 5) | (uint32_t)patches[k].cond;
     }
 
     size_t sz = (size_t)jlen * 4;
@@ -421,10 +585,12 @@ done_emit:
     memcpy(mem, jbuf, sz);
     __builtin___clear_cache((char *)mem, (char *)mem + sz);
 
-    int locals[MAX_LOCALS] = {0};
-    int stack[4096];
+    int *locals = calloc(1024 * MAX_LOCALS, sizeof(int));
+    int *stack = malloc(4096 * sizeof(int));
     typedef void (*JitFn)(int *, int *, void (*)(int));
     ((JitFn)mem)(locals, stack, jit_print);
+    free(locals);
+    free(stack);
     munmap(mem, sz);
 }
 #else
