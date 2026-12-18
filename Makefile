@@ -10,7 +10,7 @@ install: qotro
 	install -m 755 qotro $(PREFIX)/bin/qotro
 
 test: qotro
-	python3 tests/run_tests.py
+	./qotro tests/run_tests.qo
 
 clean:
 	rm -f qotro
