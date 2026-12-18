@@ -36,7 +36,7 @@ def run(code, jit):
         f.write(code)
         p = f.name
     try:
-        cmd = [BIN, "--jit", p] if jit else [BIN, p]
+        cmd = [BIN, "--jit", p] if jit else [BIN, "--vm", p]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=5, cwd=ROOT)
         return r.returncode, r.stdout, r.stderr
     finally:

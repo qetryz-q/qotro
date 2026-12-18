@@ -13,7 +13,7 @@ INDEX_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.htm
 
 
 def run_qotro(path: str, use_jit: bool, stdin_data: str):
-    cmd = [QOTRO_BIN, "--jit", path] if use_jit else [QOTRO_BIN, path]
+    cmd = [QOTRO_BIN, "--jit", path] if use_jit else [QOTRO_BIN, "--vm", path]
     t0 = time.perf_counter()
     try:
         p = subprocess.run(

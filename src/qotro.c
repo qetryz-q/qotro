@@ -1263,13 +1263,29 @@ static void run_jit(void) {
 
 int main(int argc, char **argv) {
     q_start_ms = raw_time_ms();
-    int use_jit = 0;
+    if (argc >= 2 && (!strcmp(argv[1], "--version") || !strcmp(argv[1], "-v"))) {
+#if defined(__aarch64__)
+        printf("Q'otro 0.3.1 (aarch64 JIT)\n");
+#else
+        printf("Q'otro 0.3.1 (VM)\n");
+#endif
+        return 0;
+    }
+    if (argc >= 2 && !strcmp(argv[1], "update")) {
+        printf("Обновление Q'otro из GitHub...\n");
+        return system("curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh");
+    }
+    int use_jit = 1;
     const char *path = NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--jit")) use_jit = 1;
+        else if (!strcmp(argv[i], "--vm")) use_jit = 0;
         else path = argv[i];
     }
-    if (!path) { printf("Использование: %s [--jit] <файл.qo>\n", argv[0]); return 1; }
+    if (!path) {
+        printf("Использование: %s [--vm|--jit] <файл.qo> | update | --version\n", argv[0]);
+        return 1;
+    }
     FILE *f = fopen(path, "rb");
     if (!f) { perror("Файл не найден"); return 1; }
     fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);

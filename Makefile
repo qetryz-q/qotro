@@ -1,12 +1,16 @@
-CC = clang
-CFLAGS = -O3 -march=native -Wall -Wextra
-TARGET = qotro
-SRC = src/qotro.c
+CC ?= clang
+CFLAGS ?= -O3 -march=native -Wall -Wextra
+PREFIX ?= /usr/local
 
-all: $(TARGET)
+qotro: src/qotro.c
+	$(CC) $(CFLAGS) src/qotro.c -o qotro
 
-$(TARGET): $(SRC)
-	$(CC) $(CFLAGS) $(SRC) -o $(TARGET)
+install: qotro
+	mkdir -p $(PREFIX)/bin
+	install -m 755 qotro $(PREFIX)/bin/qotro
+
+test: qotro
+	python3 tests/run_tests.py
 
 clean:
-	rm -f $(TARGET)
+	rm -f qotro
