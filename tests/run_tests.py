@@ -23,12 +23,12 @@ CASES = [
 ]
 
 ERR_CASES = [
-    ("err_str_minus_int", 'i = "arbuz"\nout i - 2\n', "Ошибка типа"),
-    ("err_str_cmp_int", 'out "a" == 1\n', "Ошибка типа"),
-    ("err_wrong_argc", 'fn add(a, b) { return a + b }\nout add(1)\n', "ожидает 2 арг"),
-    ("err_unclosed_str", 's = "oops\n', "незакрытая строка"),
-    ("err_arr_type", 'a = [1, 2]\na[0] = "x"\n', "Ошибка типа"),
-    ("err_undeclared", 'i = str(arbuz)\n', "не объявлена"),
+    ("err_str_minus_int", 'i = "arbuz"\nout i - 2\n', "Type error"),
+    ("err_str_cmp_int", 'out "a" == 1\n', "Type error"),
+    ("err_wrong_argc", 'fn add(a, b) { return a + b }\nout add(1)\n', "expects 2 arg"),
+    ("err_unclosed_str", 's = "oops\n', "unterminated string"),
+    ("err_arr_type", 'a = [1, 2]\na[0] = "x"\n', "Type error"),
+    ("err_undeclared", 'i = str(arbuz)\n', "undefined variable"),
 ]
 
 def run(code, jit):
@@ -63,5 +63,5 @@ for name, code, needle in ERR_CASES:
 if os.path.exists(os.path.join(ROOT, "t_io.txt")):
     os.unlink(os.path.join(ROOT, "t_io.txt"))
 
-print(f"\nИтого: {len(CASES)*2 + len(ERR_CASES) - failed}/{len(CASES)*2 + len(ERR_CASES)} пройдено")
+print(f"\nTotal: {len(CASES)*2 + len(ERR_CASES) - failed}/{len(CASES)*2 + len(ERR_CASES)} passed")
 sys.exit(1 if failed else 0)

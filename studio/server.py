@@ -35,7 +35,7 @@ def run_qotro(path: str, use_jit: bool, stdin_data: str):
     except subprocess.TimeoutExpired:
         return {
             "stdout": "",
-            "stderr": "Превышен лимит времени (5 сек) — возможно, бесконечный цикл.",
+            "stderr": "Execution timed out (5s) — possible infinite loop.",
             "code": -1,
             "ms": 5000.0,
         }
@@ -87,7 +87,7 @@ class StudioHandler(BaseHTTPRequestHandler):
         stdin_data = body.get("stdin", "")
 
         if not os.path.isfile(QOTRO_BIN):
-            self._send_json({"error": "Бинарник ./qotro не найден. Выполни make в ~/qotro."}, 500)
+            self._send_json({"error": "Binary ./qotro not found. Run 'make' in the project root."}, 500)
             return
 
         with tempfile.NamedTemporaryFile("w", suffix=".qo", delete=False, encoding="utf-8") as tf:
@@ -114,6 +114,6 @@ class ReusableServer(ThreadingHTTPServer):
 
 if __name__ == "__main__":
     host, port = "127.0.0.1", 8765
-    print(f"Q'otro Studio запущен -> http://{host}:{port}")
-    print("Открой эту ссылку в браузере (Ctrl+C чтобы остановить)")
+    print(f"Q'otro Studio running -> http://{host}:{port}")
+    print("Open this URL in your browser (Ctrl+C to stop)")
     ReusableServer((host, port), StudioHandler).serve_forever()

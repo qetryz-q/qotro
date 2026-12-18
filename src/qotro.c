@@ -52,7 +52,7 @@ static void next_tok(void) {
             }
             if (n < (int)sizeof(tmp) - 1) tmp[n++] = ch;
         }
-        if (*src != '"') { fprintf(stderr, "Ошибка синтаксиса: незакрытая строка\n"); exit(1); }
+        if (*src != '"') { fprintf(stderr, "Syntax error: unterminated string\n"); exit(1); }
         src++;
         cur.type = TOK_STR;
         cur.val = q_str_new(tmp, n);
@@ -104,9 +104,9 @@ static void next_tok(void) {
             const char *u = src - 1;
             int ulen = 1;
             while (((unsigned char)u[ulen] & 0xC0) == 0x80) ulen++;
-            fprintf(stderr, "Неизвестный символ: '%.*s'\n", ulen, u);
+            fprintf(stderr, "Unknown character: '%.*s'\n", ulen, u);
         } else {
-            fprintf(stderr, "Неизвестный символ: '%c'\n", c);
+            fprintf(stderr, "Unknown character: '%c'\n", c);
         }
         exit(1);
     }
@@ -136,7 +136,7 @@ typedef enum {
     BI_STREQ, BI_OUT_ARRI, BI_OUT_ARRS, BI_INT_CAT
 } BuiltinId;
 
-/* ===== ВСТРОЕННЫЙ РАНТАЙМ (МАССИВЫ, СТРОКИ, ФАЙЛЫ, JSON, HTTP) ===== */
+/* ===== BUILT-IN RUNTIME (ARRAYS, STRINGS, FILES, JSON, HTTP) ===== */
 
 #define MAX_ARRAYS 8192
 typedef struct { int *data; int len; int cap; } QArray;
@@ -152,7 +152,7 @@ static int64_t raw_time_ms(void) {
 }
 
 static int q_arr_new(int n) {
-    if (q_acount >= MAX_ARRAYS) { fprintf(stderr, "Лимит массивов исчерпан\n"); exit(1); }
+    if (q_acount >= MAX_ARRAYS) { fprintf(stderr, "Runtime error: array limit reached\n"); exit(1); }
     if (n < 0) n = 0;
     int cap = n < 8 ? 8 : n;
     int *d = calloc((size_t)cap, sizeof(int));
@@ -205,7 +205,7 @@ static QStr q_strs[MAX_STRS];
 static int q_scount = 0;
 
 static int q_str_new(const char *p, int len) {
-    if (q_scount >= MAX_STRS) { fprintf(stderr, "Лимит строк исчерпан\n"); exit(1); }
+    if (q_scount >= MAX_STRS) { fprintf(stderr, "Runtime error: string limit reached\n"); exit(1); }
     if (len < 0) len = 0;
     char *d = malloc((size_t)len + 1);
     if (!d) { perror("malloc"); exit(1); }
@@ -471,7 +471,7 @@ static int builtin_find(const char *s, int len) {
     return -1;
 }
 
-/* ===== КОМПИЛЯТОР В БАЙТКОД С ПРОВЕРКОЙ ТИПОВ ===== */
+/* ===== BYTECODE COMPILER & TYPE CHECKER ===== */
 
 #define MAX_CODE 65536
 #define MAX_LOCALS 64
@@ -507,7 +507,7 @@ static int var_find(const char *s, int len) {
 static int var_require(const char *s, int len) {
     int id = var_find(s, len);
     if (id < 0) {
-        fprintf(stderr, "Ошибка: переменная '%.*s' не объявлена (если это текст, возьми в кавычки \"%.*s\")\n", len, s, len, s);
+        fprintf(stderr, "Error: undefined variable '%.*s' (wrap text in quotes \"%.*s\")\n", len, s, len, s);
         exit(1);
     }
     return id;
@@ -529,7 +529,7 @@ static int fn_find(const char *s, int len) {
 }
 
 static void expect(TokenType t, const char *msg) {
-    if (cur.type != t) { fprintf(stderr, "Ошибка синтаксиса: ожидалось %s\n", msg); exit(1); }
+    if (cur.type != t) { fprintf(stderr, "Syntax error: expected %s\n", msg); exit(1); }
     next_tok();
 }
 
@@ -541,7 +541,7 @@ static QType emit_call_by_name(const char *ns, int nl, int extra_argc) {
     int fi = fn_find(ns, nl);
     int bi = (fi < 0) ? builtin_find(ns, nl) : -1;
     if (fi < 0 && bi < 0) {
-        fprintf(stderr, "Неизвестная функция: '%.*s'\n", nl, ns);
+        fprintf(stderr, "Error: unknown function '%.*s'\n", nl, ns);
         exit(1);
     }
     int argc = extra_argc;
@@ -557,7 +557,7 @@ static QType emit_call_by_name(const char *ns, int nl, int extra_argc) {
     if (bi == BI_STR && argc == 1 && arg0_t == TY_STR) return TY_STR;
     if (fi >= 0) {
         if (argc != fns[fi].pcount) {
-            fprintf(stderr, "Ошибка: функция '%s' ожидает %d арг., передано %d\n", fns[fi].name, fns[fi].pcount, argc);
+            fprintf(stderr, "Error: function '%s' expects %d arg(s), got %d\n", fns[fi].name, fns[fi].pcount, argc);
             exit(1);
         }
         emit(OP_CALL); emit(fi); emit(argc); return fns[fi].ret_type;
@@ -599,7 +599,7 @@ static QType parse_primary(void) {
         const char *ns = cur.start; int nl = cur.len; next_tok();
         if (cur.type == TOK_LPAREN) t = emit_call_by_name(ns, nl, 0);
         else { int vid = var_require(ns, nl); emit(OP_LOAD); emit(vid); t = var_types[vid]; }
-    } else { fprintf(stderr, "Ожидалось выражение\n"); exit(1); }
+    } else { fprintf(stderr, "Syntax error: expected expression\n"); exit(1); }
 
     while (cur.type == TOK_LBRACKET) {
         next_tok(); parse_expr(); expect(TOK_RBRACKET, "']'");
@@ -612,7 +612,7 @@ static QType parse_primary(void) {
 static QType parse_unary(void) {
     if (cur.type == TOK_MINUS) {
         next_tok(); emit(OP_CONST); emit(0);
-        if (parse_unary() != TY_INT) { fprintf(stderr, "Ошибка типа: унарный '-' применим только к числу\n"); exit(1); }
+        if (parse_unary() != TY_INT) { fprintf(stderr, "Type error: unary '-' requires an integer\n"); exit(1); }
         emit(OP_SUB); return TY_INT;
     }
     if (cur.type == TOK_NOT) { next_tok(); parse_unary(); emit(OP_NOT); return TY_INT; }
@@ -625,7 +625,7 @@ static QType parse_mul(void) {
         TokenType op = cur.type; next_tok();
         QType rt = parse_unary();
         if (lt != TY_INT || rt != TY_INT) {
-            fprintf(stderr, "Ошибка типа: '*', '/', '%%' работают только с числами\n");
+            fprintf(stderr, "Type error: '*', '/', '%%' require integers\n");
             exit(1);
         }
         emit(op == TOK_STAR ? OP_MUL : (op == TOK_SLASH ? OP_DIV : OP_MOD));
@@ -653,7 +653,7 @@ static QType parse_add(void) {
             emit(op == TOK_PLUS ? OP_ADD : OP_SUB);
             lt = TY_INT;
         } else {
-            fprintf(stderr, "Ошибка типа: нельзя вычитать строку\n");
+            fprintf(stderr, "Type error: cannot subtract a string\n");
             exit(1);
         }
     }
@@ -678,7 +678,7 @@ static QType parse_cmp(void) {
             else if (op == TOK_LE) emit(OP_LE);
             else emit(OP_GE);
         } else {
-            fprintf(stderr, "Ошибка типа: нельзя сравнивать строку с числом\n");
+            fprintf(stderr, "Type error: cannot compare string and integer\n");
             exit(1);
         }
         lt = TY_INT;
@@ -716,7 +716,7 @@ static QType parse_pipe_tail(QType t) {
             const char *ns = cur.start; int nl = cur.len; next_tok();
             t = emit_call_by_name(ns, nl, 1);
         } else {
-            fprintf(stderr, "После '|>' ожидалось имя функции или out\n");
+            fprintf(stderr, "Syntax error: expected function name or 'out' after '|>'\n");
             exit(1);
         }
     }
@@ -730,12 +730,12 @@ static QType parse_expr(void) {
 static QType parse_opt_type(void) {
     if (cur.type != TOK_COLON) return TY_INT;
     next_tok();
-    if (cur.type != TOK_IDENT) { fprintf(stderr, "После ':' ожидался тип (int, str, arr)\n"); exit(1); }
+    if (cur.type != TOK_IDENT) { fprintf(stderr, "Syntax error: expected type (int, str, arr) after ':'\n"); exit(1); }
     QType t = TY_INT;
     if (cur.len == 3 && !memcmp(cur.start, "str", 3)) t = TY_STR;
     else if (cur.len == 3 && !memcmp(cur.start, "arr", 3)) t = TY_ARR_INT;
     else if (cur.len == 3 && !memcmp(cur.start, "int", 3)) t = TY_INT;
-    else { fprintf(stderr, "Неизвестный тип: '%.*s'\n", cur.len, cur.start); exit(1); }
+    else { fprintf(stderr, "Type error: unknown type '%.*s'\n", cur.len, cur.start); exit(1); }
     next_tok();
     return t;
 }
@@ -775,7 +775,7 @@ static void parse_stmt(void) {
         code[exit_pos] = clen;
     } else if (cur.type == TOK_FN) {
         next_tok();
-        if (cur.type != TOK_IDENT) { fprintf(stderr, "Ожидалось имя функции\n"); exit(1); }
+        if (cur.type != TOK_IDENT) { fprintf(stderr, "Syntax error: expected function name\n"); exit(1); }
         emit(OP_JMP); int skip_pos = emit(0);
         int fi = fcount++;
         Fn *f = &fns[fi];
@@ -816,7 +816,7 @@ static void parse_stmt(void) {
             QType vt = parse_expr();
             if ((var_types[vid] == TY_ARR_INT && vt == TY_STR) ||
                 (var_types[vid] == TY_ARR_STR && vt != TY_STR)) {
-                fprintf(stderr, "Ошибка типа: несовместимый тип элемента массива\n");
+                fprintf(stderr, "Type error: incompatible array element type\n");
                 exit(1);
             }
             emit(OP_ARR_SET);
@@ -829,7 +829,7 @@ static void parse_stmt(void) {
             emit(OP_LOAD); emit(vid);
             parse_pipe_tail(var_types[vid]);
             emit(OP_POP);
-        } else { fprintf(stderr, "Ожидалось '=', '[', '(' или '|>' \n"); exit(1); }
+        } else { fprintf(stderr, "Syntax error: expected '=', '[', '(' or '|>'\n"); exit(1); }
     } else {
         parse_expr();
         emit(OP_POP);
@@ -843,7 +843,7 @@ static void parse_block(void) {
     expect(TOK_RBRACE, "'}'");
 }
 
-/* ===== КЛАССИЧЕСКАЯ ВИРТУАЛЬНАЯ МАШИНА ===== */
+/* ===== BYTECODE VM ===== */
 
 static void run_vm(void) {
     static const void *dispatch[] = {
@@ -916,7 +916,7 @@ L_OUT:   printf("%d\n", stack[--sp]); DISPATCH();
 L_HALT:  free(locals); free(stack); return;
 }
 
-/* ===== НАТИВНЫЙ ARM64 JIT-КОМПИЛЯТОР ===== */
+/* ===== NATIVE ARM64 JIT COMPILER ===== */
 
 static void jit_print(int x) { printf("%d\n", x); }
 
@@ -1212,7 +1212,7 @@ static void run_jit(void) {
             case OP_HALT:
                 goto done_emit;
             default:
-                fprintf(stderr, "JIT пока не поддерживает инструкцию %d — запускаю в VM\n", op);
+                fprintf(stderr, "JIT does not support opcode %d yet — falling back to VM\n", op);
                 run_vm();
                 return;
         }
@@ -1256,7 +1256,7 @@ done_emit:
 }
 #else
 static void run_jit(void) {
-    fprintf(stderr, "ARM64 JIT доступен только на aarch64 — запускаю VM\n");
+    fprintf(stderr, "ARM64 JIT is only available on aarch64 — falling back to VM\n");
     run_vm();
 }
 #endif
@@ -1272,7 +1272,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc >= 2 && !strcmp(argv[1], "update")) {
-        printf("Обновление Q'otro из GitHub...\n");
+        printf("Updating Q'otro from GitHub...\n");
         return system("curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh");
     }
     int use_jit = 1;
@@ -1283,11 +1283,11 @@ int main(int argc, char **argv) {
         else path = argv[i];
     }
     if (!path) {
-        printf("Использование: %s [--vm|--jit] <файл.qo> | update | --version\n", argv[0]);
+        printf("Usage: %s [--vm|--jit] <file.qo> | update | --version\n", argv[0]);
         return 1;
     }
     FILE *f = fopen(path, "rb");
-    if (!f) { perror("Файл не найден"); return 1; }
+    if (!f) { perror("File not found"); return 1; }
     fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
     char *buf = malloc((size_t)sz + 1);
     size_t nr = fread(buf, 1, (size_t)sz, f); buf[nr] = '\0'; fclose(f);
