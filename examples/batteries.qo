@@ -1,0 +1,25 @@
+# Строки, файлы, JSON и конвейер |> в Q'otro (без библиотек!)
+msg = cat("Привет, ", "Q'otro!") |> replace("Привет", "Здарова")
+outs(msg)
+
+# Запись и чтение файла в 1 строку
+write_file("qotro_test.json", "{\"lang\":\"Q'otro\",\"meta\":{\"jit\":\"ARM64\",\"speed\":13}}")
+data = read_file("qotro_test.json")
+
+# Встроенный JSON + вложенный путь через точку
+data |> json_get("lang") |> outs
+data |> json_get("meta.jit") |> outs
+out json_num(data, "meta.speed")
+
+# split строки в массив
+parts = split("c,rust,qotro", ",")
+out len(parts)
+outs(parts[2])
+
+# Живой HTTPS-запрос к GitHub API в одну строку!
+repo = http_get("https://api.github.com/repos/qetryz-q/qotro")
+if slen(repo) > 0 {
+    repo |> json_get("full_name") |> outs
+} else {
+    outs("offline")
+}

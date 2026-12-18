@@ -1,16 +1,23 @@
+#define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 #include <stdint.h>
+#include <time.h>
 #include <sys/mman.h>
+#include <unistd.h>
+#include <sys/wait.h>
 
 typedef enum {
-    TOK_EOF, TOK_NL, TOK_INT, TOK_IDENT,
-    TOK_IF, TOK_LOOP, TOK_FN, TOK_RET, TOK_OUT,
-    TOK_PLUS, TOK_MINUS, TOK_STAR, TOK_SLASH,
-    TOK_EQ, TOK_EQEQ, TOK_NEQ, TOK_LT, TOK_GT,
-    TOK_LPAREN, TOK_RPAREN, TOK_LBRACE, TOK_RBRACE, TOK_COMMA
+    TOK_EOF, TOK_NL, TOK_INT, TOK_STR, TOK_IDENT,
+    TOK_IF, TOK_ELSE, TOK_LOOP, TOK_FN, TOK_RET, TOK_OUT, TOK_IN,
+    TOK_AND, TOK_OR, TOK_NOT,
+    TOK_PLUS, TOK_MINUS, TOK_STAR, TOK_SLASH, TOK_MOD,
+    TOK_EQ, TOK_EQEQ, TOK_NEQ, TOK_LT, TOK_GT, TOK_LE, TOK_GE,
+    TOK_PIPE,
+    TOK_LPAREN, TOK_RPAREN, TOK_LBRACE, TOK_RBRACE,
+    TOK_LBRACKET, TOK_RBRACKET, TOK_COMMA
 } TokenType;
 
 typedef struct {
@@ -23,11 +30,33 @@ typedef struct {
 static const char *src;
 static Token cur;
 
+static int q_str_new(const char *s, int len);
+
 static void next_tok(void) {
     while (*src == ' ' || *src == '\t' || *src == '\r') src++;
     if (*src == '#') { while (*src && *src != '\n') src++; }
     if (*src == '\0') { cur.type = TOK_EOF; return; }
     if (*src == '\n') { while (*src == '\n') src++; cur.type = TOK_NL; return; }
+    if (*src == '"') {
+        src++;
+        char tmp[4096]; int n = 0;
+        while (*src && *src != '"') {
+            char ch = *src++;
+            if (ch == '\\' && *src) {
+                char esc = *src++;
+                if (esc == 'n') ch = '\n';
+                else if (esc == 't') ch = '\t';
+                else if (esc == '"') ch = '"';
+                else if (esc == '\\') ch = '\\';
+                else ch = esc;
+            }
+            if (n < (int)sizeof(tmp) - 1) tmp[n++] = ch;
+        }
+        if (*src == '"') src++;
+        cur.type = TOK_STR;
+        cur.val = q_str_new(tmp, n);
+        return;
+    }
     if (isdigit((unsigned char)*src)) {
         cur.type = TOK_INT; cur.val = 0;
         while (isdigit((unsigned char)*src)) { cur.val = cur.val * 10 + (*src - '0'); src++; }
@@ -38,10 +67,15 @@ static void next_tok(void) {
         while (isalnum((unsigned char)*src) || *src == '_') src++;
         cur.len = (int)(src - cur.start);
         if (cur.len == 2 && !memcmp(cur.start, "if", 2)) cur.type = TOK_IF;
+        else if (cur.len == 4 && !memcmp(cur.start, "else", 4)) cur.type = TOK_ELSE;
         else if (cur.len == 4 && !memcmp(cur.start, "loop", 4)) cur.type = TOK_LOOP;
         else if (cur.len == 2 && !memcmp(cur.start, "fn", 2)) cur.type = TOK_FN;
         else if (cur.len == 6 && !memcmp(cur.start, "return", 6)) cur.type = TOK_RET;
         else if (cur.len == 3 && !memcmp(cur.start, "out", 3)) cur.type = TOK_OUT;
+        else if (cur.len == 2 && !memcmp(cur.start, "in", 2)) cur.type = TOK_IN;
+        else if (cur.len == 3 && !memcmp(cur.start, "and", 3)) cur.type = TOK_AND;
+        else if (cur.len == 2 && !memcmp(cur.start, "or", 2)) cur.type = TOK_OR;
+        else if (cur.len == 3 && !memcmp(cur.start, "not", 3)) cur.type = TOK_NOT;
         else cur.type = TOK_IDENT;
         return;
     }
@@ -50,16 +84,19 @@ static void next_tok(void) {
     else if (c == '-') cur.type = TOK_MINUS;
     else if (c == '*') cur.type = TOK_STAR;
     else if (c == '/') cur.type = TOK_SLASH;
+    else if (c == '%') cur.type = TOK_MOD;
     else if (c == '(') cur.type = TOK_LPAREN;
     else if (c == ')') cur.type = TOK_RPAREN;
     else if (c == '{') cur.type = TOK_LBRACE;
     else if (c == '}') cur.type = TOK_RBRACE;
+    else if (c == '[') cur.type = TOK_LBRACKET;
+    else if (c == ']') cur.type = TOK_RBRACKET;
     else if (c == ',') cur.type = TOK_COMMA;
-    else if (c == '<') cur.type = TOK_LT;
-    else if (c == '>') cur.type = TOK_GT;
-    else if (c == '=') {
-        if (*src == '=') { src++; cur.type = TOK_EQEQ; } else cur.type = TOK_EQ;
-    } else if (c == '!' && *src == '=') { src++; cur.type = TOK_NEQ; }
+    else if (c == '<') { if (*src == '=') { src++; cur.type = TOK_LE; } else cur.type = TOK_LT; }
+    else if (c == '>') { if (*src == '=') { src++; cur.type = TOK_GE; } else cur.type = TOK_GT; }
+    else if (c == '=') { if (*src == '=') { src++; cur.type = TOK_EQEQ; } else cur.type = TOK_EQ; }
+    else if (c == '!' && *src == '=') { src++; cur.type = TOK_NEQ; }
+    else if (c == '|' && *src == '>') { src++; cur.type = TOK_PIPE; }
     else { fprintf(stderr, "Неизвестный символ: '%c'\n", c); exit(1); }
 }
 
@@ -67,15 +104,350 @@ static void skip_nl(void) { while (cur.type == TOK_NL) next_tok(); }
 
 typedef enum {
     OP_CONST, OP_LOAD, OP_STORE,
-    OP_ADD, OP_SUB, OP_MUL, OP_DIV,
-    OP_EQ, OP_NEQ, OP_LT, OP_GT,
+    OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_MOD,
+    OP_EQ, OP_NEQ, OP_LT, OP_GT, OP_LE, OP_GE,
+    OP_AND, OP_OR, OP_NOT,
     OP_JMP, OP_JZ, OP_CALL, OP_RET,
+    OP_BUILTIN, OP_ARR_GET, OP_ARR_SET,
+    OP_DUP, OP_POP,
     OP_OUT, OP_HALT
 } Op;
 
-#define MAX_CODE 4096
+typedef enum {
+    BI_IN = 0, BI_ARR, BI_LEN, BI_PUSH,
+    BI_TIME_MS, BI_SLEEP, BI_RAND,
+    BI_ABS, BI_MIN, BI_MAX, BI_CLAMP, BI_SQRT,
+    BI_OUTS, BI_CAT, BI_STR, BI_NUM, BI_SLEN,
+    BI_CONTAINS, BI_REPLACE, BI_SPLIT,
+    BI_READ_FILE, BI_WRITE_FILE, BI_FILE_EXISTS,
+    BI_JSON_GET, BI_JSON_NUM, BI_HTTP_GET, BI_EXEC
+} BuiltinId;
+
+/* ===== ВСТРОЕННЫЙ РАНТАЙМ (МАССИВЫ + БАТАРЕЙКИ) ===== */
+
+#define MAX_ARRAYS 8192
+typedef struct { int *data; int len; int cap; } QArray;
+static QArray q_arrays[MAX_ARRAYS];
+static int q_acount = 0;
+static int64_t q_start_ms = 0;
+static int q_rng_init = 0;
+
+static int64_t raw_time_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000LL);
+}
+
+static int q_arr_new(int n) {
+    if (q_acount >= MAX_ARRAYS) { fprintf(stderr, "Лимит массивов исчерпан\n"); exit(1); }
+    if (n < 0) n = 0;
+    int cap = n < 8 ? 8 : n;
+    int *d = calloc((size_t)cap, sizeof(int));
+    if (!d) { perror("calloc"); exit(1); }
+    int id = q_acount++;
+    q_arrays[id] = (QArray){ d, n, cap };
+    return id;
+}
+
+static int q_arr_get(int id, int idx) {
+    if (id < 0 || id >= q_acount) return 0;
+    if (idx < 0 || idx >= q_arrays[id].len) return 0;
+    return q_arrays[id].data[idx];
+}
+
+static void q_arr_set(int id, int idx, int val) {
+    if (id < 0 || id >= q_acount) return;
+    if (idx < 0 || idx >= q_arrays[id].len) return;
+    q_arrays[id].data[idx] = val;
+}
+
+static int q_arr_push(int id, int val) {
+    if (id < 0 || id >= q_acount) return 0;
+    QArray *a = &q_arrays[id];
+    if (a->len >= a->cap) {
+        int ncap = a->cap < 8 ? 8 : a->cap * 2;
+        int *nd = realloc(a->data, (size_t)ncap * sizeof(int));
+        if (!nd) { perror("realloc"); exit(1); }
+        a->data = nd; a->cap = ncap;
+    }
+    a->data[a->len++] = val;
+    return a->len;
+}
+
+static int q_isqrt(int n) {
+    if (n <= 0) return 0;
+    unsigned int x = (unsigned int)n, r = 0, bit = 1u << 30;
+    while (bit > x) bit >>= 2;
+    while (bit) {
+        if (x >= r + bit) { x -= r + bit; r = (r >> 1) + bit; }
+        else r >>= 1;
+        bit >>= 2;
+    }
+    return (int)r;
+}
+
+
+#define MAX_STRS 8192
+typedef struct { char *data; int len; } QStr;
+static QStr q_strs[MAX_STRS];
+static int q_scount = 0;
+
+static int q_str_new(const char *p, int len) {
+    if (q_scount >= MAX_STRS) { fprintf(stderr, "Лимит строк исчерпан\n"); exit(1); }
+    if (len < 0) len = 0;
+    char *d = malloc((size_t)len + 1);
+    if (!d) { perror("malloc"); exit(1); }
+    if (len > 0) memcpy(d, p, (size_t)len);
+    d[len] = '\0';
+    int id = q_scount++;
+    q_strs[id] = (QStr){ d, len };
+    return id;
+}
+
+static const char *q_cstr(int id) {
+    return (id >= 0 && id < q_scount) ? q_strs[id].data : "";
+}
+
+static int q_slen(int id) {
+    return (id >= 0 && id < q_scount) ? q_strs[id].len : 0;
+}
+
+static int q_str_cat(int a, int b) {
+    int la = q_slen(a), lb = q_slen(b);
+    char *buf = malloc((size_t)(la + lb + 1));
+    memcpy(buf, q_cstr(a), (size_t)la);
+    memcpy(buf + la, q_cstr(b), (size_t)lb);
+    buf[la + lb] = '\0';
+    int id = q_str_new(buf, la + lb);
+    free(buf);
+    return id;
+}
+
+static int q_str_replace(int sid, int oid, int rid) {
+    const char *src_s = q_cstr(sid), *old_s = q_cstr(oid), *rep_s = q_cstr(rid);
+    int ol = q_slen(oid), rl = q_slen(rid);
+    if (ol == 0) return sid;
+    size_t cap = (size_t)q_slen(sid) * 2 + 64, len = 0;
+    char *out = malloc(cap);
+    const char *p = src_s;
+    while (*p) {
+        const char *hit = strstr(p, old_s);
+        if (!hit) {
+            size_t tail = strlen(p);
+            if (len + tail + 1 > cap) { cap = (len + tail + 1) * 2; out = realloc(out, cap); }
+            memcpy(out + len, p, tail); len += tail;
+            break;
+        }
+        size_t pre = (size_t)(hit - p);
+        if (len + pre + (size_t)rl + 1 > cap) { cap = (len + pre + (size_t)rl + 1) * 2; out = realloc(out, cap); }
+        memcpy(out + len, p, pre); len += pre;
+        memcpy(out + len, rep_s, (size_t)rl); len += (size_t)rl;
+        p = hit + ol;
+    }
+    int id = q_str_new(out, (int)len);
+    free(out);
+    return id;
+}
+
+static int q_str_split(int sid, int sepid) {
+    const char *p = q_cstr(sid), *sep = q_cstr(sepid);
+    int sl = q_slen(sepid);
+    int aid = q_arr_new(0);
+    if (sl == 0) { q_arr_push(aid, sid); return aid; }
+    while (1) {
+        const char *hit = strstr(p, sep);
+        if (!hit) { q_arr_push(aid, q_str_new(p, (int)strlen(p))); break; }
+        q_arr_push(aid, q_str_new(p, (int)(hit - p)));
+        p = hit + sl;
+    }
+    return aid;
+}
+
+static int q_read_file(int pid) {
+    FILE *f = fopen(q_cstr(pid), "rb");
+    if (!f) return q_str_new("", 0);
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    if (sz < 0) { fclose(f); return q_str_new("", 0); }
+    char *buf = malloc((size_t)sz + 1);
+    size_t n = fread(buf, 1, (size_t)sz, f);
+    fclose(f);
+    int id = q_str_new(buf, (int)n);
+    free(buf);
+    return id;
+}
+
+static int q_write_file(int pid, int tid) {
+    FILE *f = fopen(q_cstr(pid), "wb");
+    if (!f) return -1;
+    int len = q_slen(tid);
+    size_t n = fwrite(q_cstr(tid), 1, (size_t)len, f);
+    fclose(f);
+    return (int)n;
+}
+
+static int q_json_get(int jid, int kid) {
+    const char *cur_p = q_cstr(jid);
+    const char *kp = q_cstr(kid);
+    while (*kp) {
+        const char *dot = strchr(kp, '.');
+        int klen = dot ? (int)(dot - kp) : (int)strlen(kp);
+        char pat[128];
+        if (klen > 120) klen = 120;
+        pat[0] = '"'; memcpy(pat + 1, kp, (size_t)klen); pat[klen + 1] = '"'; pat[klen + 2] = '\0';
+        const char *found = NULL;
+        const char *scan = cur_p;
+        while ((scan = strstr(scan, pat)) != NULL) {
+            const char *q = scan + klen + 2;
+            while (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n') q++;
+            if (*q == ':') { found = q + 1; break; }
+            scan += klen + 2;
+        }
+        if (!found) return q_str_new("", 0);
+        while (*found == ' ' || *found == '\t' || *found == '\r' || *found == '\n') found++;
+        cur_p = found;
+        if (!dot) break;
+        kp = dot + 1;
+    }
+    if (*cur_p == '"') {
+        cur_p++;
+        size_t cap = 256, len = 0;
+        char *out = malloc(cap);
+        while (*cur_p && *cur_p != '"') {
+            char ch = *cur_p++;
+            if (ch == '\\' && *cur_p) {
+                char esc = *cur_p++;
+                if (esc == 'n') ch = '\n';
+                else if (esc == 't') ch = '\t';
+                else ch = esc;
+            }
+            if (len + 2 > cap) { cap *= 2; out = realloc(out, cap); }
+            out[len++] = ch;
+        }
+        int id = q_str_new(out, (int)len);
+        free(out);
+        return id;
+    }
+    const char *end = cur_p;
+    while (*end && *end != ',' && *end != '}' && *end != ']' && *end != ' ' && *end != '\n' && *end != '\r') end++;
+    return q_str_new(cur_p, (int)(end - cur_p));
+}
+
+static int q_http_get(int uid) {
+    int fd[2];
+    if (pipe(fd) != 0) return q_str_new("", 0);
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(fd[0]);
+        dup2(fd[1], STDOUT_FILENO);
+        close(fd[1]);
+        char *args[] = { "curl", "-fsSL", "--max-time", "10", (char *)q_cstr(uid), NULL };
+        execvp("curl", args);
+        _exit(127);
+    }
+    close(fd[1]);
+    size_t cap = 4096, len = 0;
+    char *buf = malloc(cap);
+    char tmp[1024];
+    ssize_t n;
+    while ((n = read(fd[0], tmp, sizeof(tmp))) > 0) {
+        if (len + (size_t)n + 1 > cap) { cap = (len + (size_t)n + 1) * 2; buf = realloc(buf, cap); }
+        memcpy(buf + len, tmp, (size_t)n);
+        len += (size_t)n;
+    }
+    close(fd[0]);
+    if (pid > 0) waitpid(pid, NULL, 0);
+    int id = q_str_new(buf, (int)len);
+    free(buf);
+    return id;
+}
+
+static int q_exec(int cid) {
+    FILE *p = popen(q_cstr(cid), "r");
+    if (!p) return q_str_new("", 0);
+    size_t cap = 1024, len = 0;
+    char *buf = malloc(cap);
+    char tmp[512];
+    size_t n;
+    while ((n = fread(tmp, 1, sizeof(tmp), p)) > 0) {
+        if (len + n + 1 > cap) { cap = (len + n + 1) * 2; buf = realloc(buf, cap); }
+        memcpy(buf + len, tmp, n);
+        len += n;
+    }
+    pclose(p);
+    while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r')) len--;
+    int id = q_str_new(buf, (int)len);
+    free(buf);
+    return id;
+}
+
+static int q_builtin(int id, int a, int b, int c) {
+    switch (id) {
+        case BI_IN: { int v = 0; if (scanf("%d", &v) != 1) return 0; return v; }
+        case BI_ARR: return q_arr_new(a);
+        case BI_LEN: return (a >= 0 && a < q_acount) ? q_arrays[a].len : 0;
+        case BI_PUSH: return q_arr_push(a, b);
+        case BI_TIME_MS: return (int)(raw_time_ms() - q_start_ms);
+        case BI_SLEEP: {
+            if (a > 0) {
+                struct timespec ts = { a / 1000, (long)(a % 1000) * 1000000L };
+                nanosleep(&ts, NULL);
+            }
+            return 0;
+        }
+        case BI_RAND: {
+            if (!q_rng_init) { srand((unsigned int)(time(NULL) ^ raw_time_ms())); q_rng_init = 1; }
+            if (b < a) { int t = a; a = b; b = t; }
+            if (a == b) return a;
+            return a + (rand() % (b - a + 1));
+        }
+        case BI_ABS: return a < 0 ? -a : a;
+        case BI_MIN: return a < b ? a : b;
+        case BI_MAX: return a > b ? a : b;
+        case BI_CLAMP: return a < b ? b : (a > c ? c : a);
+        case BI_SQRT: return q_isqrt(a);
+        case BI_OUTS: printf("%s\n", q_cstr(a)); return 0;
+        case BI_CAT: return q_str_cat(a, b);
+        case BI_STR: { char buf[32]; int n = snprintf(buf, sizeof(buf), "%d", a); return q_str_new(buf, n); }
+        case BI_NUM: return atoi(q_cstr(a));
+        case BI_SLEN: return q_slen(a);
+        case BI_CONTAINS: return strstr(q_cstr(a), q_cstr(b)) != NULL ? 1 : 0;
+        case BI_REPLACE: return q_str_replace(a, b, c);
+        case BI_SPLIT: return q_str_split(a, b);
+        case BI_READ_FILE: return q_read_file(a);
+        case BI_WRITE_FILE: return q_write_file(a, b);
+        case BI_FILE_EXISTS: { FILE *f = fopen(q_cstr(a), "rb"); if (f) { fclose(f); return 1; } return 0; }
+        case BI_JSON_GET: return q_json_get(a, b);
+        case BI_JSON_NUM: return atoi(q_cstr(q_json_get(a, b)));
+        case BI_HTTP_GET: return q_http_get(a);
+        case BI_EXEC: return q_exec(a);
+        default: return 0;
+    }
+}
+
+static int builtin_find(const char *s, int len) {
+    struct { const char *name; int id; } tbl[] = {
+        {"in", BI_IN}, {"arr", BI_ARR}, {"len", BI_LEN}, {"push", BI_PUSH},
+        {"time_ms", BI_TIME_MS}, {"sleep", BI_SLEEP}, {"rand", BI_RAND},
+        {"abs", BI_ABS}, {"min", BI_MIN}, {"max", BI_MAX},
+        {"clamp", BI_CLAMP}, {"sqrt", BI_SQRT},
+        {"outs", BI_OUTS}, {"cat", BI_CAT}, {"str", BI_STR}, {"num", BI_NUM}, {"slen", BI_SLEN},
+        {"contains", BI_CONTAINS}, {"replace", BI_REPLACE}, {"split", BI_SPLIT},
+        {"read_file", BI_READ_FILE}, {"write_file", BI_WRITE_FILE}, {"file_exists", BI_FILE_EXISTS},
+        {"json_get", BI_JSON_GET}, {"json_num", BI_JSON_NUM},
+        {"http_get", BI_HTTP_GET}, {"exec", BI_EXEC}
+    };
+    for (size_t i = 0; i < sizeof(tbl)/sizeof(tbl[0]); i++) {
+        if ((int)strlen(tbl[i].name) == len && !memcmp(tbl[i].name, s, (size_t)len))
+            return tbl[i].id;
+    }
+    return -1;
+}
+
+/* ===== КОМПИЛЯТОР В БАЙТКОД ===== */
+
+#define MAX_CODE 65536
 #define MAX_LOCALS 64
-#define MAX_FNS  64
+#define MAX_FNS 128
 
 static int code[MAX_CODE], clen = 0;
 static char var_names[MAX_LOCALS][32]; static int vcount = 0;
@@ -87,14 +459,14 @@ static int emit(int x) { code[clen] = x; return clen++; }
 static int var_id(const char *s, int len) {
     if (len > 31) len = 31;
     for (int i = 0; i < vcount; i++)
-        if ((int)strlen(var_names[i]) == len && !memcmp(var_names[i], s, len)) return i;
-    memcpy(var_names[vcount], s, len); var_names[vcount][len] = '\0';
+        if ((int)strlen(var_names[i]) == len && !memcmp(var_names[i], s, (size_t)len)) return i;
+    memcpy(var_names[vcount], s, (size_t)len); var_names[vcount][len] = '\0';
     return vcount++;
 }
 
 static int fn_find(const char *s, int len) {
     for (int i = 0; i < fcount; i++)
-        if ((int)strlen(fns[i].name) == len && !memcmp(fns[i].name, s, len)) return i;
+        if ((int)strlen(fns[i].name) == len && !memcmp(fns[i].name, s, (size_t)len)) return i;
     return -1;
 }
 
@@ -105,35 +477,75 @@ static void expect(TokenType t, const char *msg) {
 
 static void parse_expr(void);
 static void parse_block(void);
+static void parse_stmt(void);
+
+static void emit_call_by_name(const char *ns, int nl, int extra_argc) {
+    int fi = fn_find(ns, nl);
+    int bi = (fi < 0) ? builtin_find(ns, nl) : -1;
+    if (fi < 0 && bi < 0) {
+        fprintf(stderr, "Неизвестная функция: '%.*s'\n", nl, ns);
+        exit(1);
+    }
+    int argc = extra_argc;
+    if (cur.type == TOK_LPAREN) {
+        next_tok();
+        if (cur.type != TOK_RPAREN) {
+            parse_expr(); argc++;
+            while (cur.type == TOK_COMMA) { next_tok(); parse_expr(); argc++; }
+        }
+        expect(TOK_RPAREN, "')'");
+    }
+    if (fi >= 0) { emit(OP_CALL); emit(fi); emit(argc); }
+    else { emit(OP_BUILTIN); emit(bi); emit(argc); }
+}
 
 static void parse_primary(void) {
-    if (cur.type == TOK_INT) { emit(OP_CONST); emit(cur.val); next_tok(); }
-    else if (cur.type == TOK_MINUS) { next_tok(); emit(OP_CONST); emit(0); parse_primary(); emit(OP_SUB); }
+    if (cur.type == TOK_INT || cur.type == TOK_STR) { emit(OP_CONST); emit(cur.val); next_tok(); }
+    else if (cur.type == TOK_IN) {
+        next_tok();
+        if (cur.type == TOK_LPAREN) { next_tok(); expect(TOK_RPAREN, "')'"); }
+        emit(OP_BUILTIN); emit(BI_IN); emit(0);
+    }
+    else if (cur.type == TOK_LBRACKET) {
+        next_tok();
+        emit(OP_CONST); emit(0);
+        emit(OP_BUILTIN); emit(BI_ARR); emit(1);
+        if (cur.type != TOK_RBRACKET) {
+            for (;;) {
+                emit(OP_DUP);
+                parse_expr();
+                emit(OP_BUILTIN); emit(BI_PUSH); emit(2);
+                emit(OP_POP);
+                if (cur.type == TOK_COMMA) { next_tok(); continue; }
+                break;
+            }
+        }
+        expect(TOK_RBRACKET, "']'");
+    }
     else if (cur.type == TOK_LPAREN) { next_tok(); parse_expr(); expect(TOK_RPAREN, "')'"); }
     else if (cur.type == TOK_IDENT) {
         const char *ns = cur.start; int nl = cur.len; next_tok();
-        if (cur.type == TOK_LPAREN) {
-            int fi = fn_find(ns, nl);
-            if (fi < 0) { fprintf(stderr, "Неизвестная функция\n"); exit(1); }
-            next_tok();
-            int argc = 0;
-            if (cur.type != TOK_RPAREN) {
-                parse_expr(); argc++;
-                while (cur.type == TOK_COMMA) { next_tok(); parse_expr(); argc++; }
-            }
-            expect(TOK_RPAREN, "')'");
-            emit(OP_CALL); emit(fi); emit(argc);
-        } else {
-            emit(OP_LOAD); emit(var_id(ns, nl));
-        }
+        if (cur.type == TOK_LPAREN) emit_call_by_name(ns, nl, 0);
+        else { emit(OP_LOAD); emit(var_id(ns, nl)); }
     } else { fprintf(stderr, "Ожидалось выражение\n"); exit(1); }
+
+    while (cur.type == TOK_LBRACKET) {
+        next_tok(); parse_expr(); expect(TOK_RBRACKET, "']'");
+        emit(OP_ARR_GET);
+    }
+}
+
+static void parse_unary(void) {
+    if (cur.type == TOK_MINUS) { next_tok(); emit(OP_CONST); emit(0); parse_unary(); emit(OP_SUB); }
+    else if (cur.type == TOK_NOT) { next_tok(); parse_unary(); emit(OP_NOT); }
+    else parse_primary();
 }
 
 static void parse_mul(void) {
-    parse_primary();
-    while (cur.type == TOK_STAR || cur.type == TOK_SLASH) {
-        TokenType op = cur.type; next_tok(); parse_primary();
-        emit(op == TOK_STAR ? OP_MUL : OP_DIV);
+    parse_unary();
+    while (cur.type == TOK_STAR || cur.type == TOK_SLASH || cur.type == TOK_MOD) {
+        TokenType op = cur.type; next_tok(); parse_unary();
+        emit(op == TOK_STAR ? OP_MUL : (op == TOK_SLASH ? OP_DIV : OP_MOD));
     }
 }
 
@@ -145,14 +557,38 @@ static void parse_add(void) {
     }
 }
 
-static void parse_expr(void) {
+static void parse_cmp(void) {
     parse_add();
-    while (cur.type == TOK_EQEQ || cur.type == TOK_NEQ || cur.type == TOK_LT || cur.type == TOK_GT) {
+    while (cur.type == TOK_EQEQ || cur.type == TOK_NEQ ||
+           cur.type == TOK_LT || cur.type == TOK_GT ||
+           cur.type == TOK_LE || cur.type == TOK_GE) {
         TokenType op = cur.type; next_tok(); parse_add();
         if (op == TOK_EQEQ) emit(OP_EQ);
         else if (op == TOK_NEQ) emit(OP_NEQ);
         else if (op == TOK_LT) emit(OP_LT);
-        else emit(OP_GT);
+        else if (op == TOK_GT) emit(OP_GT);
+        else if (op == TOK_LE) emit(OP_LE);
+        else emit(OP_GE);
+    }
+}
+
+static void parse_and(void) {
+    parse_cmp();
+    while (cur.type == TOK_AND) { next_tok(); parse_cmp(); emit(OP_AND); }
+}
+
+static void parse_or(void) {
+    parse_and();
+    while (cur.type == TOK_OR) { next_tok(); parse_and(); emit(OP_OR); }
+}
+
+static void parse_expr(void) {
+    parse_or();
+    while (cur.type == TOK_PIPE) {
+        next_tok();
+        if (cur.type != TOK_IDENT) { fprintf(stderr, "После '|>' ожидалось имя функции\n"); exit(1); }
+        const char *ns = cur.start; int nl = cur.len; next_tok();
+        emit_call_by_name(ns, nl, 1);
     }
 }
 
@@ -167,7 +603,17 @@ static void parse_stmt(void) {
         next_tok(); parse_expr();
         emit(OP_JZ); int jmp_pos = emit(0);
         parse_block();
-        code[jmp_pos] = clen;
+        skip_nl();
+        if (cur.type == TOK_ELSE) {
+            emit(OP_JMP); int end_pos = emit(0);
+            code[jmp_pos] = clen;
+            next_tok(); skip_nl();
+            if (cur.type == TOK_IF) parse_stmt();
+            else parse_block();
+            code[end_pos] = clen;
+        } else {
+            code[jmp_pos] = clen;
+        }
     } else if (cur.type == TOK_LOOP) {
         next_tok(); int start = clen;
         parse_expr();
@@ -181,7 +627,7 @@ static void parse_stmt(void) {
         emit(OP_JMP); int skip_pos = emit(0);
         Fn *f = &fns[fcount++];
         int len = cur.len > 31 ? 31 : cur.len;
-        memcpy(f->name, cur.start, len); f->name[len] = '\0';
+        memcpy(f->name, cur.start, (size_t)len); f->name[len] = '\0';
         f->addr = clen; f->pcount = 0;
         next_tok(); expect(TOK_LPAREN, "'('");
         if (cur.type != TOK_RPAREN) {
@@ -199,17 +645,24 @@ static void parse_stmt(void) {
         if (cur.type == TOK_EQ) {
             next_tok(); parse_expr();
             emit(OP_STORE); emit(var_id(ns, nl));
+        } else if (cur.type == TOK_LBRACKET) {
+            emit(OP_LOAD); emit(var_id(ns, nl));
+            next_tok(); parse_expr(); expect(TOK_RBRACKET, "']'");
+            expect(TOK_EQ, "'='"); parse_expr();
+            emit(OP_ARR_SET);
         } else if (cur.type == TOK_LPAREN) {
-            int fi = fn_find(ns, nl);
-            if (fi < 0) { fprintf(stderr, "Неизвестная функция\n"); exit(1); }
-            next_tok(); int argc = 0;
-            if (cur.type != TOK_RPAREN) {
-                parse_expr(); argc++;
-                while (cur.type == TOK_COMMA) { next_tok(); parse_expr(); argc++; }
+            emit_call_by_name(ns, nl, 0);
+            emit(OP_POP);
+        } else if (cur.type == TOK_PIPE) {
+            emit(OP_LOAD); emit(var_id(ns, nl));
+            while (cur.type == TOK_PIPE) {
+                next_tok();
+                if (cur.type != TOK_IDENT) { fprintf(stderr, "После '|>' ожидалось имя функции\n"); exit(1); }
+                const char *fns_ = cur.start; int fnl_ = cur.len; next_tok();
+                emit_call_by_name(fns_, fnl_, 1);
             }
-            expect(TOK_RPAREN, "')'");
-            emit(OP_CALL); emit(fi); emit(argc);
-        } else { fprintf(stderr, "Ожидалось '=' или '('\n"); exit(1); }
+            emit(OP_POP);
+        } else { fprintf(stderr, "Ожидалось '=', '[', '(' или '|>'\n"); exit(1); }
     }
     if (cur.type == TOK_NL) next_tok();
 }
@@ -225,13 +678,17 @@ static void parse_block(void) {
 static void run_vm(void) {
     static const void *dispatch[] = {
         &&L_CONST, &&L_LOAD, &&L_STORE,
-        &&L_ADD, &&L_SUB, &&L_MUL, &&L_DIV,
-        &&L_EQ, &&L_NEQ, &&L_LT, &&L_GT,
+        &&L_ADD, &&L_SUB, &&L_MUL, &&L_DIV, &&L_MOD,
+        &&L_EQ, &&L_NEQ, &&L_LT, &&L_GT, &&L_LE, &&L_GE,
+        &&L_AND, &&L_OR, &&L_NOT,
         &&L_JMP, &&L_JZ, &&L_CALL, &&L_RET,
+        &&L_BUILTIN, &&L_ARR_GET, &&L_ARR_SET,
+        &&L_DUP, &&L_POP,
         &&L_OUT, &&L_HALT
     };
-    int stack[4096], sp = 0;
-    int locals[1024 * MAX_LOCALS];
+    int *stack = malloc(8192 * sizeof(int));
+    int *locals = calloc(1024 * MAX_LOCALS, sizeof(int));
+    int sp = 0;
     int *bp = locals;
     int ret_ip[1024], csp = 0;
     int *ip = code;
@@ -239,45 +696,71 @@ static void run_vm(void) {
     #define DISPATCH() goto *dispatch[*ip++]
     DISPATCH();
 
-    L_CONST: stack[sp++] = *ip++; DISPATCH();
-    L_LOAD:  stack[sp++] = bp[*ip++]; DISPATCH();
-    L_STORE: bp[*ip++] = stack[--sp]; DISPATCH();
-    L_ADD:   { int b = stack[--sp]; stack[sp - 1] += b; DISPATCH(); }
-    L_SUB:   { int b = stack[--sp]; stack[sp - 1] -= b; DISPATCH(); }
-    L_MUL:   { int b = stack[--sp]; stack[sp - 1] *= b; DISPATCH(); }
-    L_DIV:   { int b = stack[--sp]; stack[sp - 1] = b ? stack[sp - 1] / b : 0; DISPATCH(); }
-    L_EQ:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] == b); DISPATCH(); }
-    L_NEQ:   { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] != b); DISPATCH(); }
-    L_LT:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] < b); DISPATCH(); }
-    L_GT:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] > b); DISPATCH(); }
-    L_JMP:   ip = code + *ip; DISPATCH();
-    L_JZ:    { int addr = *ip++; if (!stack[--sp]) ip = code + addr; DISPATCH(); }
-    L_CALL: {
-        int fi = *ip++, argc = *ip++;
-        Fn *f = &fns[fi];
-        ret_ip[csp++] = (int)(ip - code);
-        bp += MAX_LOCALS;
-        for (int i = argc - 1; i >= 0; i--) bp[f->params[i]] = stack[--sp];
-        ip = code + f->addr;
-        DISPATCH();
-    }
-    L_RET: {
-        bp -= MAX_LOCALS;
-        ip = code + ret_ip[--csp];
-        DISPATCH();
-    }
-    L_OUT:   printf("%d\n", stack[--sp]); DISPATCH();
-    L_HALT:  return;
+L_CONST: stack[sp++] = *ip++; DISPATCH();
+L_LOAD:  stack[sp++] = bp[*ip++]; DISPATCH();
+L_STORE: bp[*ip++] = stack[--sp]; DISPATCH();
+L_ADD:   { int b = stack[--sp]; stack[sp - 1] += b; DISPATCH(); }
+L_SUB:   { int b = stack[--sp]; stack[sp - 1] -= b; DISPATCH(); }
+L_MUL:   { int b = stack[--sp]; stack[sp - 1] *= b; DISPATCH(); }
+L_DIV:   { int b = stack[--sp]; stack[sp - 1] = b ? stack[sp - 1] / b : 0; DISPATCH(); }
+L_MOD:   { int b = stack[--sp]; stack[sp - 1] = b ? stack[sp - 1] % b : 0; DISPATCH(); }
+L_EQ:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] == b); DISPATCH(); }
+L_NEQ:   { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] != b); DISPATCH(); }
+L_LT:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] < b); DISPATCH(); }
+L_GT:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] > b); DISPATCH(); }
+L_LE:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] <= b); DISPATCH(); }
+L_GE:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] >= b); DISPATCH(); }
+L_AND:   { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] && b); DISPATCH(); }
+L_OR:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] || b); DISPATCH(); }
+L_NOT:   { stack[sp - 1] = !stack[sp - 1]; DISPATCH(); }
+L_JMP:   ip = code + *ip; DISPATCH();
+L_JZ:    { int addr = *ip++; if (!stack[--sp]) ip = code + addr; DISPATCH(); }
+L_CALL: {
+    int fi = *ip++, argc = *ip++;
+    Fn *f = &fns[fi];
+    ret_ip[csp++] = (int)(ip - code);
+    bp += MAX_LOCALS;
+    for (int i = argc - 1; i >= 0; i--) bp[f->params[i]] = stack[--sp];
+    ip = code + f->addr;
+    DISPATCH();
+}
+L_RET: {
+    bp -= MAX_LOCALS;
+    ip = code + ret_ip[--csp];
+    DISPATCH();
+}
+L_BUILTIN: {
+    int bid = *ip++, argc = *ip++;
+    int a = 0, b = 0, c = 0;
+    if (argc >= 3) c = stack[--sp];
+    if (argc >= 2) b = stack[--sp];
+    if (argc >= 1) a = stack[--sp];
+    stack[sp++] = q_builtin(bid, a, b, c);
+    DISPATCH();
+}
+L_ARR_GET: { int idx = stack[--sp], id = stack[--sp]; stack[sp++] = q_arr_get(id, idx); DISPATCH(); }
+L_ARR_SET: { int val = stack[--sp], idx = stack[--sp], id = stack[--sp]; q_arr_set(id, idx, val); DISPATCH(); }
+L_DUP:   { int v = stack[sp - 1]; stack[sp++] = v; DISPATCH(); }
+L_POP:   { sp--; DISPATCH(); }
+L_OUT:   printf("%d\n", stack[--sp]); DISPATCH();
+L_HALT:  free(locals); free(stack); return;
 }
 
 /* ===== НАТИВНЫЙ ARM64 JIT-КОМПИЛЯТОР ===== */
 
 static void jit_print(int x) { printf("%d\n", x); }
 
+typedef struct {
+    void (*print)(int);
+    int (*builtin)(int, int, int, int);
+    int (*arr_get)(int, int);
+    void (*arr_set)(int, int, int);
+} JitRT;
+
 #if defined(__aarch64__)
 #define REG_LOCALS 7 /* w22..w28 */
 
-static uint32_t jbuf[65536];
+static uint32_t jbuf[131072];
 static int jlen = 0;
 static int bc_to_jit[MAX_CODE + 1];
 static uint8_t is_target[MAX_CODE + 1];
@@ -298,23 +781,19 @@ static void emit_ldp_x_post(int t1, int t2, int rn, int imm) {
 }
 
 static void emit_mov_w(int rd, uint32_t val) {
-    je(0x52800000u | ((val & 0xFFFFu) << 5) | (uint32_t)rd); /* movz wRd, #lo16 */
+    je(0x52800000u | ((val & 0xFFFFu) << 5) | (uint32_t)rd);
     if (val >> 16)
-        je(0x72A00000u | (((val >> 16) & 0xFFFFu) << 5) | (uint32_t)rd); /* movk wRd, #hi16, lsl #16 */
-}
-
-static void emit_mov_wr(int rd, int rm) {
-    if (rd != rm) je(0x2A0003E0u | ((uint32_t)rm << 16) | (uint32_t)rd); /* mov wRd, wRm */
+        je(0x72A00000u | (((val >> 16) & 0xFFFFu) << 5) | (uint32_t)rd);
 }
 
 static void emit_push_w(int rt) {
-    je(0xB9000280u | (uint32_t)rt); /* str wRt, [x20] */
-    je(0x91001294u);                /* add x20, x20, #4 */
+    je(0xB9000280u | (uint32_t)rt);
+    je(0x91001294u);
 }
 
 static void emit_pop_w(int rt) {
-    je(0xD1001294u);                /* sub x20, x20, #4 */
-    je(0xB9400280u | (uint32_t)rt); /* ldr wRt, [x20] */
+    je(0xD1001294u);
+    je(0xB9400280u | (uint32_t)rt);
 }
 
 static int load_local_to(int slot, int tmp_reg) {
@@ -322,7 +801,6 @@ static int load_local_to(int slot, int tmp_reg) {
     je(0xB9400260u | ((uint32_t)slot << 10) | (uint32_t)tmp_reg);
     return tmp_reg;
 }
-
 
 static void emit_add_x_imm(int rd, int rn, int imm12) {
     je(0x91000000u | (((uint32_t)imm12 & 0xFFFu) << 10) | ((uint32_t)rn << 5) | (uint32_t)rd);
@@ -333,7 +811,7 @@ static void emit_sub_x_imm(int rd, int rn, int imm12) {
 
 enum { PATCH_B = 0, PATCH_BL = 1, PATCH_BC = 2 };
 typedef struct { int jpos; int target_bc; int kind; int cond; } Patch;
-static Patch patches[2048];
+static Patch patches[8192];
 static int pcount = 0;
 
 static void mark_targets(void) {
@@ -343,7 +821,7 @@ static void mark_targets(void) {
         int op = code[i++];
         if (op == OP_CONST || op == OP_LOAD || op == OP_STORE) i++;
         else if (op == OP_JMP || op == OP_JZ) { is_target[code[i++]] = 1; }
-        else if (op == OP_CALL) i += 2;
+        else if (op == OP_CALL || op == OP_BUILTIN) i += 2;
     }
 }
 
@@ -356,7 +834,6 @@ static void run_jit(void) {
     jlen = 0; pcount = 0;
     mark_targets();
 
-    /* Пролог: сохраняем x19..x28 и x30 (96 байт, выравнивание 16) */
     emit_stp_x_pre(19, 20, 31, -96);
     emit_stp_x(21, 22, 31, 16);
     emit_stp_x(23, 24, 31, 32);
@@ -364,7 +841,7 @@ static void run_jit(void) {
     emit_stp_x(27, 28, 31, 64);
     emit_stp_x(30, 31, 31, 80);
 
-    /* x0 = locals, x1 = stack, x2 = jit_print */
+    /* x0 = locals, x1 = stack, x2 = &JitRT */
     je(0xAA0003F3u); /* mov x19, x0 */
     je(0xAA0103F4u); /* mov x20, x1 */
     je(0xAA0203F5u); /* mov x21, x2 */
@@ -422,17 +899,17 @@ static void run_jit(void) {
             continue;
         }
 
-        /* Паттерн 4: OP_LOAD a; (OP_CONST c | OP_LOAD b); OP_EQ/NEQ/LT/GT; OP_JZ target */
+        /* Паттерн 4: OP_LOAD a; (OP_CONST c | OP_LOAD b); OP_CMP; OP_JZ target */
         if (i + 6 < clen && code[i] == OP_LOAD &&
             (code[i + 2] == OP_CONST || code[i + 2] == OP_LOAD) &&
-            (code[i + 4] == OP_EQ || code[i + 4] == OP_NEQ || code[i + 4] == OP_LT || code[i + 4] == OP_GT) &&
+            (code[i + 4] >= OP_EQ && code[i + 4] <= OP_GE) &&
             code[i + 5] == OP_JZ && can_fuse(i, i + 7)) {
             int ra = load_local_to(code[i + 1], 0);
             if (code[i + 2] == OP_CONST) {
                 int c = code[i + 3];
-                if (c >= 0 && c <= 4095) {
+                if (c >= 0 && c <= 4095)
                     je(0x7100001Fu | (((uint32_t)c & 0xFFFu) << 10) | ((uint32_t)ra << 5));
-                } else {
+                else {
                     emit_mov_w(1, (uint32_t)c);
                     je(0x6B00001Fu | (1u << 16) | ((uint32_t)ra << 5));
                 }
@@ -441,8 +918,9 @@ static void run_jit(void) {
                 je(0x6B00001Fu | ((uint32_t)rb << 16) | ((uint32_t)ra << 5));
             }
             int cmp = code[i + 4];
-            /* Инвертированное условие для JZ: EQ->NE(1), NEQ->EQ(0), LT->GE(10), GT->LE(13) */
-            int cond = (cmp == OP_EQ) ? 1 : (cmp == OP_NEQ) ? 0 : (cmp == OP_LT) ? 10 : 13;
+            int cond = (cmp == OP_EQ) ? 1 : (cmp == OP_NEQ) ? 0 :
+                       (cmp == OP_LT) ? 10 : (cmp == OP_GT) ? 13 :
+                       (cmp == OP_LE) ? 12 : 11;
             patches[pcount++] = (Patch){ jlen, code[i + 6], PATCH_BC, cond };
             je(0x54000000u);
             i += 7;
@@ -456,8 +934,7 @@ static void run_jit(void) {
                 emit_push_w(0);
                 break;
             case OP_LOAD: {
-                int slot = code[i++];
-                int r = load_local_to(slot, 0);
+                int r = load_local_to(code[i++], 0);
                 emit_push_w(r);
                 break;
             }
@@ -468,63 +945,58 @@ static void run_jit(void) {
                 break;
             }
             case OP_ADD:
-                emit_pop_w(1); emit_pop_w(0);
-                je(0x0B010000u); /* add w0, w0, w1 */
-                emit_push_w(0);
-                break;
+                emit_pop_w(1); emit_pop_w(0); je(0x0B010000u); emit_push_w(0); break;
             case OP_SUB:
-                emit_pop_w(1); emit_pop_w(0);
-                je(0x4B010000u); /* sub w0, w0, w1 */
-                emit_push_w(0);
-                break;
+                emit_pop_w(1); emit_pop_w(0); je(0x4B010000u); emit_push_w(0); break;
             case OP_MUL:
-                emit_pop_w(1); emit_pop_w(0);
-                je(0x1B017C00u); /* mul w0, w0, w1 */
-                emit_push_w(0);
-                break;
+                emit_pop_w(1); emit_pop_w(0); je(0x1B017C00u); emit_push_w(0); break;
             case OP_DIV:
+                emit_pop_w(1); emit_pop_w(0); je(0x1AC10C00u); emit_push_w(0); break;
+            case OP_MOD:
                 emit_pop_w(1); emit_pop_w(0);
-                je(0x1AC10C00u); /* sdiv w0, w0, w1 */
-                emit_push_w(0);
-                break;
+                je(0x1AC10C02u); /* sdiv w2, w0, w1 */
+                je(0x1B018040u); /* msub w0, w2, w1, w0 */
+                emit_push_w(0); break;
             case OP_EQ:
-                emit_pop_w(1); emit_pop_w(0);
-                je(0x6B01001Fu); je(0x1A9F17E0u); /* cmp + cset eq */
-                emit_push_w(0);
-                break;
+                emit_pop_w(1); emit_pop_w(0); je(0x6B01001Fu); je(0x1A9F17E0u); emit_push_w(0); break;
             case OP_NEQ:
-                emit_pop_w(1); emit_pop_w(0);
-                je(0x6B01001Fu); je(0x1A9F07E0u); /* cmp + cset ne */
-                emit_push_w(0);
-                break;
+                emit_pop_w(1); emit_pop_w(0); je(0x6B01001Fu); je(0x1A9F07E0u); emit_push_w(0); break;
             case OP_LT:
-                emit_pop_w(1); emit_pop_w(0);
-                je(0x6B01001Fu); je(0x1A9FA7E0u); /* cmp + cset lt */
-                emit_push_w(0);
-                break;
+                emit_pop_w(1); emit_pop_w(0); je(0x6B01001Fu); je(0x1A9FA7E0u); emit_push_w(0); break;
             case OP_GT:
+                emit_pop_w(1); emit_pop_w(0); je(0x6B01001Fu); je(0x1A9FD7E0u); emit_push_w(0); break;
+            case OP_LE:
+                emit_pop_w(1); emit_pop_w(0); je(0x6B01001Fu); je(0x1A9FC7E0u); emit_push_w(0); break;
+            case OP_GE:
+                emit_pop_w(1); emit_pop_w(0); je(0x6B01001Fu); je(0x1A9FB7E0u); emit_push_w(0); break;
+            case OP_AND:
                 emit_pop_w(1); emit_pop_w(0);
-                je(0x6B01001Fu); je(0x1A9FD7E0u); /* cmp + cset gt */
-                emit_push_w(0);
-                break;
+                je(0x7100001Fu); je(0x1A9F07E0u); /* w0 = (w0 != 0) */
+                je(0x7100003Fu); je(0x1A9F07E1u); /* w1 = (w1 != 0) */
+                je(0x0A010000u); /* and w0, w0, w1 */
+                emit_push_w(0); break;
+            case OP_OR:
+                emit_pop_w(1); emit_pop_w(0);
+                je(0x2A010000u); /* orr w0, w0, w1 */
+                je(0x7100001Fu); je(0x1A9F07E0u);
+                emit_push_w(0); break;
+            case OP_NOT:
+                emit_pop_w(0);
+                je(0x7100001Fu); je(0x1A9F17E0u); /* cset w0, eq */
+                emit_push_w(0); break;
             case OP_JMP:
                 patches[pcount++] = (Patch){ jlen, code[i++], PATCH_B, 0 };
-                je(0x14000000u);
-                break;
+                je(0x14000000u); break;
             case OP_JZ:
-                emit_pop_w(0);
-                je(0x7100001Fu); /* cmp w0, #0 */
+                emit_pop_w(0); je(0x7100001Fu);
                 patches[pcount++] = (Patch){ jlen, code[i++], PATCH_BC, 0 };
-                je(0x54000000u);
-                break;
+                je(0x54000000u); break;
             case OP_CALL: {
                 int fi = code[i++], argc = code[i++];
                 Fn *f = &fns[fi];
-                /* Сбрасываем регистровые локальные переменные вызывающего в кадр */
                 for (int r = 0; r < REG_LOCALS; r++)
                     je(0xB9000260u | ((uint32_t)r << 10) | (uint32_t)(22 + r));
                 emit_add_x_imm(19, 19, MAX_LOCALS * 4);
-                /* Раскладываем аргументы со стека в параметры функции */
                 for (int k = argc - 1; k >= 0; k--) {
                     int slot = f->params[k];
                     if (slot < REG_LOCALS) emit_pop_w(22 + slot);
@@ -532,21 +1004,41 @@ static void run_jit(void) {
                 }
                 emit_stp_x_pre(30, 31, 31, -16);
                 patches[pcount++] = (Patch){ jlen, f->addr, PATCH_BL, 0 };
-                je(0x94000000u); /* bl <patched> */
+                je(0x94000000u);
                 emit_ldp_x_post(30, 31, 31, 16);
                 emit_sub_x_imm(19, 19, MAX_LOCALS * 4);
-                /* Восстанавливаем регистровые локальные переменные вызывающего */
                 for (int r = 0; r < REG_LOCALS; r++)
                     je(0xB9400260u | ((uint32_t)r << 10) | (uint32_t)(22 + r));
                 break;
             }
             case OP_RET:
-                je(0xD65F03C0u); /* ret */
-                break;
+                je(0xD65F03C0u); break;
+            case OP_BUILTIN: {
+                int bid = code[i++], argc = code[i++];
+                emit_mov_w(1, 0); emit_mov_w(2, 0); emit_mov_w(3, 0);
+                for (int k = argc; k >= 1; k--) emit_pop_w(k);
+                emit_mov_w(0, (uint32_t)bid);
+                je(0xF94006A9u); /* ldr x9, [x21, #8] */
+                je(0xD63F0120u); /* blr x9 */
+                emit_push_w(0); break;
+            }
+            case OP_ARR_GET:
+                emit_pop_w(1); emit_pop_w(0);
+                je(0xF9400AA9u); /* ldr x9, [x21, #16] */
+                je(0xD63F0120u);
+                emit_push_w(0); break;
+            case OP_ARR_SET:
+                emit_pop_w(2); emit_pop_w(1); emit_pop_w(0);
+                je(0xF9400EA9u); /* ldr x9, [x21, #24] */
+                je(0xD63F0120u); break;
+            case OP_DUP:
+                emit_pop_w(0); emit_push_w(0); emit_push_w(0); break;
+            case OP_POP:
+                je(0xD1001294u); break;
             case OP_OUT:
                 emit_pop_w(0);
-                je(0xD63F02A0u); /* blr x21 */
-                break;
+                je(0xF94002A9u); /* ldr x9, [x21, #0] */
+                je(0xD63F0120u); break;
             case OP_HALT:
                 goto done_emit;
             default:
@@ -558,16 +1050,14 @@ static void run_jit(void) {
 
 done_emit:
     bc_to_jit[clen] = jlen;
-    /* Эпилог */
     emit_ldp_x(30, 31, 31, 80);
     emit_ldp_x(27, 28, 31, 64);
     emit_ldp_x(25, 26, 31, 48);
     emit_ldp_x(23, 24, 31, 32);
     emit_ldp_x(21, 22, 31, 16);
     emit_ldp_x_post(19, 20, 31, 96);
-    je(0xD65F03C0u); /* ret */
+    je(0xD65F03C0u);
 
-    /* Патчим переходы и вызовы */
     for (int k = 0; k < pcount; k++) {
         int off = bc_to_jit[patches[k].target_bc] - patches[k].jpos;
         if (patches[k].kind == PATCH_B)
@@ -585,10 +1075,11 @@ done_emit:
     memcpy(mem, jbuf, sz);
     __builtin___clear_cache((char *)mem, (char *)mem + sz);
 
+    JitRT rt = { jit_print, q_builtin, q_arr_get, q_arr_set };
     int *locals = calloc(1024 * MAX_LOCALS, sizeof(int));
-    int *stack = malloc(4096 * sizeof(int));
-    typedef void (*JitFn)(int *, int *, void (*)(int));
-    ((JitFn)mem)(locals, stack, jit_print);
+    int *stack = malloc(8192 * sizeof(int));
+    typedef void (*JitFn)(int *, int *, JitRT *);
+    ((JitFn)mem)(locals, stack, &rt);
     free(locals);
     free(stack);
     munmap(mem, sz);
@@ -601,6 +1092,7 @@ static void run_jit(void) {
 #endif
 
 int main(int argc, char **argv) {
+    q_start_ms = raw_time_ms();
     int use_jit = 0;
     const char *path = NULL;
     for (int i = 1; i < argc; i++) {
