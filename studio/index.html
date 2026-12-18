@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Q'otro Studio — Playground &amp; Справочник</title>
+<style>
+:root{
+  --bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--border:#2b3444;
+  --text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--green:#3fb950;
+  --amber:#d29922;--pink:#f778ba;--purple:#bc8cff;--cyan:#39c5cf;--red:#f85149;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,sans-serif;height:100vh;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--border)}
+.brand{font-weight:800;font-size:16px;letter-spacing:.3px;display:flex;align-items:center;gap:8px;margin-right:auto}
+.badge{font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px;background:#1f6feb33;color:var(--accent);border:1px solid #1f6feb66}
+button,select,input{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:6px 10px}
+button{cursor:pointer;font-weight:600;transition:.12s}
+button:hover{border-color:var(--accent)}
+.btn-run{background:#238636;border-color:#2ea043;color:#fff}
+.btn-run:hover{background:#2ea043}
+.btn-cmp{background:#1f6feb33;border-color:var(--accent);color:var(--accent)}
+.tabs-mobile{display:none;background:var(--panel);border-bottom:1px solid var(--border);padding:6px 10px;gap:8px}
+.tabs-mobile button.active{background:var(--accent);color:#0d1117;border-color:var(--accent)}
+main{flex:1;min-height:0;display:grid;grid-template-columns:1.25fr 0.95fr;gap:0}
+.left{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border)}
+.hint-bar{padding:6px 12px;font-size:12px;color:var(--muted);background:#121720;border-bottom:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hint-bar b{color:var(--cyan)}
+.editor-wrap{position:relative;flex:1.25;min-height:220px;background:#0b0f14;overflow:hidden}
+.editor-layer{position:absolute;inset:0;margin:0;padding:14px;font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4;white-space:pre-wrap;word-wrap:break-word;overflow:auto;border:0}
+#hl{pointer-events:none;color:var(--text)}
+#code{background:transparent;color:transparent;caret-color:#fff;resize:none;outline:none}
+.tok-kw{color:#ff7b72;font-weight:700}
+.tok-bi{color:#39c5cf;font-weight:600}
+.tok-fn{color:#d2a8ff}
+.tok-str{color:#a5d6ff}
+.tok-num{color:#f2cc60}
+.tok-com{color:#6e7681;font-style:italic}
+.tok-op{color:#f778ba;font-weight:700}
+.io-box{display:flex;flex-direction:column;flex:0.85;min-height:170px;background:var(--panel);border-top:1px solid var(--border)}
+.io-bar{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--border);font-size:12px;color:var(--muted)}
+.io-bar .pill{padding:2px 8px;border-radius:99px;background:var(--panel2);color:var(--text);font-weight:700}
+.io-bar .fast{background:#23863633;color:var(--green)}
+.stdin-row{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--border);background:#121720}
+.stdin-row input{flex:1;padding:4px 8px;font:13px ui-monospace,monospace}
+#out{flex:1;margin:0;padding:12px;overflow:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
+.err{color:var(--red)}
+.right{display:flex;flex-direction:column;min-height:0;background:var(--panel)}
+.doc-head{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.doc-head input{width:100%}
+.cats{display:flex;flex-wrap:wrap;gap:6px}
+.cat{font-size:12px;padding:4px 9px;border-radius:99px}
+.cat.active{background:var(--accent);color:#0d1117;border-color:var(--accent)}
+.doc-list{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.card{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.card.hl-card{border-color:var(--cyan);box-shadow:0 0 0 1px #39c5cf55}
+.card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.sig{font:13px ui-monospace,monospace;color:var(--cyan);font-weight:700}
+.tag{font-size:11px;color:var(--muted);background:var(--bg);padding:2px 7px;border-radius:6px}
+.desc{font-size:13px;color:var(--text);margin:4px 0 8px}
+.mini{background:#0b0f14;border:1px solid var(--border);border-radius:6px;padding:7px 9px;font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;margin-bottom:8px;color:#c9d1d9}
+.card-btns{display:flex;gap:6px}
+.card-btns button{font-size:12px;padding:4px 9px}
+@media(max-width:900px){
+  .tabs-mobile{display:flex}
+  main{grid-template-columns:1fr}
+  .left,.right{display:none}
+  .left.show,.right.show{display:flex}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Q'otro Studio <span class="badge">ARM64 JIT</span></div>
+  <select id="examples"><option value="">Примеры...</option></select>
+  <select id="mode">
+    <option value="jit">ARM64 JIT</option>
+    <option value="vm">VM</option>
+    <option value="both">VM vs JIT</option>
+  </select>
+  <button class="btn-run" id="runBtn">▶ Запустить</button>
+</header>
+
+<div class="tabs-mobile">
+  <button id="tabEd" class="active" onclick="switchTab('ed')">Редактор и запуск</button>
+  <button id="tabDoc" onclick="switchTab('doc')">Справочник функций</button>
+</div>
+
+<main>
+  <section class="left show" id="paneEd">
+    <div class="hint-bar" id="hintBar">Подсказка: наведи курсор на любую встроенную функцию (например <b>json_get</b>, <b>http_get</b>, <b>split</b>), чтобы увидеть описание.</div>
+    <div class="editor-wrap">
+      <pre class="editor-layer" id="hl" aria-hidden="true"></pre>
+      <textarea class="editor-layer" id="code" spellcheck="false" autocomplete="off" autocapitalize="off"># Добро пожаловать в Q'otro Studio!
+fn double(n) { return n * 2 }
+
+out 21 |> double
+
+msg = cat("Привет, ", "Q'otro!") |> replace("Привет", "Здарова")
+outs(msg)
+
+a = [10, 20, 30]
+push(a, 40)
+out len(a)
+</textarea>
+    </div>
+    <div class="io-box">
+      <div class="io-bar">
+        <span>Вывод программы</span>
+        <span class="pill" id="statTime">Готов</span>
+        <span class="pill fast" id="statSpeed" style="display:none"></span>
+      </div>
+      <div class="stdin-row">
+        <span style="font-size:12px;color:var(--muted)">in:</span>
+        <input id="stdin" placeholder="Ввод для in (например: 42 10)">
+      </div>
+      <pre id="out">Нажми «▶ Запустить» или Ctrl+Enter.</pre>
+    </div>
+  </section>
+
+  <aside class="right" id="paneDoc">
+    <div class="doc-head">
+      <input id="search" placeholder="Поиск по функциям и синтаксису (json, http, loop, arr...)">
+      <div class="cats" id="cats"></div>
+    </div>
+    <div class="doc-list" id="docList"></div>
+  </aside>
+</main>
+
+<script>
+const DOCS = [
+  {name:"fn / return", cat:"Ядро", sig:"fn имя(a, b) { ... return x }", desc:"Объявление функции. Компилируется в нативные ARM64 bl/ret с поддержкой рекурсии.", ex:"fn sq(x) {\n    return x * x\n}\nout sq(9)"},
+  {name:"loop", cat:"Ядро", sig:"loop условие { ... }", desc:"Универсальный цикл. Горячие циклы компилируются в регистры w22..w28 без обращений к памяти.", ex:"i = 1\ns = 0\nloop i <= 10 {\n    s = s + i\n    i = i + 1\n}\nout s"},
+  {name:"if / else", cat:"Ядро", sig:"if усл { ... } else if усл2 { ... } else { ... }", desc:"Условное ветвление. Поддерживает ==, !=, <, >, <=, >=, and, or, not.", ex:"x = 15\nif x > 10 and x % 5 == 0 {\n    outs(\"Подходит!\")\n} else {\n    outs(\"Нет\")\n}"},
+  {name:"|>", cat:"Ядро", sig:"значение |> функция |> функция2(арг)", desc:"Конвейер (pipeline): передаёт результат слева первым аргументом в функцию справа без накладных расходов.", ex:"fn inc(x) { return x + 1 }\nout 144 |> sqrt |> inc |> clamp(0, 10)"},
+  {name:"out / in", cat:"Ядро", sig:"out expr  |  x = in", desc:"out печатает целое число; in считывает целое число из поля ввода.", ex:"out 100 + 23"},
+  {name:"[...], arr, push, len", cat:"Массивы", sig:"a = [1, 2] | arr(n) | push(a, v) | len(a) | a[i]", desc:"Динамические массивы с авторасширением и безопасной проверкой границ.", ex:"a = [5, 10, 15]\npush(a, 20)\na[0] = 99\nout len(a)\nout a[0]\nout a[3]"},
+  {name:"outs", cat:"Строки", sig:"outs(str)", desc:"Печатает строку с переносом строки.", ex:"outs(\"Привет из Q'otro!\")"},
+  {name:"cat", cat:"Строки", sig:"cat(s1, s2)", desc:"Склеивает две строки в новую строку.", ex:"outs(cat(\"Q'\", \"otro\"))"},
+  {name:"str / num", cat:"Строки", sig:"str(n) | num(s)", desc:"Конвертация между числом и строкой.", ex:"s = str(42)\nouts(cat(\"Ответ: \", s))\nout num(\"100\") + 5"},
+  {name:"slen / contains", cat:"Строки", sig:"slen(s) | contains(s, sub)", desc:"Длина строки в байтах и проверка вхождения подстроки (1 или 0).", ex:"s = \"ARM64 JIT\"\nout slen(s)\nout contains(s, \"JIT\")"},
+  {name:"replace", cat:"Строки", sig:"replace(s, old, new)", desc:"Заменяет все вхождения подстроки old на new.", ex:"\"Hello Python\" |> replace(\"Python\", \"Q'otro\") |> outs"},
+  {name:"split", cat:"Строки", sig:"split(s, sep)", desc:"Разбивает строку по разделителю и возвращает массив строк.", ex:"parts = split(\"c,rust,qotro\", \",\")\nout len(parts)\nouts(parts[2])"},
+  {name:"read_file / write_file", cat:"Файлы & Сеть", sig:"write_file(path, text) | read_file(path) | file_exists(path)", desc:"Чтение, запись и проверка файла в одну строку без fopen/fclose.", ex:"write_file(\"demo_note.txt\", \"Записано из Q'otro!\")\nout file_exists(\"demo_note.txt\")\nread_file(\"demo_note.txt\") |> outs"},
+  {name:"json_get / json_num", cat:"Файлы & Сеть", sig:"json_get(json, \"a.b\") | json_num(json, \"key\")", desc:"Встроенный JSON-парсер без библиотек: поддерживает вложенные ключи через точку.", ex:"j = \"{\\\"user\\\":{\\\"name\\\":\\\"Q'otro\\\",\\\"lvl\\\":99}}\"\nj |> json_get(\"user.name\") |> outs\nout json_num(j, \"user.lvl\")"},
+  {name:"http_get", cat:"Файлы & Сеть", sig:"http_get(url)", desc:"Встроенный HTTP/HTTPS GET-запрос в одну строку.", ex:"r = http_get(\"https://api.github.com/repos/qetryz-q/qotro\")\nr |> json_get(\"full_name\") |> outs"},
+  {name:"exec", cat:"Файлы & Сеть", sig:"exec(cmd)", desc:"Выполняет системную команду Termux и возвращает её вывод как строку.", ex:"exec(\"uname -m\") |> outs"},
+  {name:"time_ms / sleep", cat:"Время & Мат", sig:"time_ms() | sleep(ms)", desc:"Миллисекундный таймер от старта программы и пауза.", ex:"t0 = time_ms()\nsleep(25)\nout time_ms() - t0"},
+  {name:"rand", cat:"Время & Мат", sig:"rand(lo, hi)", desc:"Случайное целое число в диапазоне [lo, hi] с автоинициализацией.", ex:"out rand(1, 100)\nout rand(1, 100)"},
+  {name:"abs / min / max / clamp / sqrt", cat:"Время & Мат", sig:"abs(x) | min(a,b) | max(a,b) | clamp(x,lo,hi) | sqrt(x)", desc:"Встроенная математика для игр и алгоритмов без импортов.", ex:"out abs(-42)\nout min(7, 3)\nout max(7, 3)\nout clamp(150, 0, 100)\nout sqrt(256)"}
+];
+
+const KEYWORDS = new Set(["fn","if","else","loop","return","out","in","and","or","not"]);
+const BUILTINS = new Set([
+  "outs","cat","str","num","slen","contains","replace","split",
+  "arr","len","push","read_file","write_file","file_exists",
+  "json_get","json_num","http_get","exec",
+  "time_ms","sleep","rand","abs","min","max","clamp","sqrt"
+]);
+
+const codeEl = document.getElementById("code");
+const hlEl = document.getElementById("hl");
+const outEl = document.getElementById("out");
+const statTime = document.getElementById("statTime");
+const statSpeed = document.getElementById("statSpeed");
+const hintBar = document.getElementById("hintBar");
+const searchEl = document.getElementById("search");
+const docList = document.getElementById("docList");
+const catsEl = document.getElementById("cats");
+const exSel = document.getElementById("examples");
+let activeCat = "Все";
+let examplesMap = {};
+
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+
+const TOKEN_RE = /(#[^\n]*)|("(?:\\.|[^"\\])*")|(\|>|==|!=|<=|>=|[+\-*/%<>]=?)|(\b\d+\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+function highlight(src){
+  let out = "", last = 0, m;
+  TOKEN_RE.lastIndex = 0;
+  while((m = TOKEN_RE.exec(src)) !== null){
+    if(m.index > last) out += esc(src.slice(last, m.index));
+    const t = m[0];
+    if(m[1]) out += '<span class="tok-com">'+esc(t)+'</span>';
+    else if(m[2]) out += '<span class="tok-str">'+esc(t)+'</span>';
+    else if(m[3]) out += '<span class="tok-op">'+esc(t)+'</span>';
+    else if(m[4]) out += '<span class="tok-num">'+esc(t)+'</span>';
+    else if(m[5]){
+      if(KEYWORDS.has(t)) out += '<span class="tok-kw">'+esc(t)+'</span>';
+      else if(BUILTINS.has(t)) out += '<span class="tok-bi">'+esc(t)+'</span>';
+      else if(src[TOKEN_RE.lastIndex] === "(") out += '<span class="tok-fn">'+esc(t)+'</span>';
+      else out += esc(t);
+    }
+    last = TOKEN_RE.lastIndex;
+  }
+  out += esc(src.slice(last));
+  if(src.endsWith("\n")) out += " ";
+  return out;
+}
+
+function syncHL(){
+  hlEl.innerHTML = highlight(codeEl.value);
+  hlEl.scrollTop = codeEl.scrollTop;
+  hlEl.scrollLeft = codeEl.scrollLeft;
+  updateHint();
+}
+
+function updateHint(){
+  const pos = codeEl.selectionStart || 0;
+  const v = codeEl.value;
+  let l = pos, r = pos;
+  while(l > 0 && /[A-Za-z0-9_]/.test(v[l-1])) l--;
+  while(r < v.length && /[A-Za-z0-9_]/.test(v[r])) r++;
+  const word = v.slice(l, r);
+  if(!word) return;
+  const re = new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '\\b');
+  const doc = DOCS.find(d => re.test(d.sig) || re.test(d.name));
+  if(doc) hintBar.innerHTML = `<b>${esc(doc.sig)}</b> — ${esc(doc.desc)}`;
+}
+
+codeEl.addEventListener("input", syncHL);
+codeEl.addEventListener("scroll", ()=>{ hlEl.scrollTop = codeEl.scrollTop; hlEl.scrollLeft = codeEl.scrollLeft; });
+codeEl.addEventListener("click", updateHint);
+codeEl.addEventListener("keyup", updateHint);
+codeEl.addEventListener("keydown", e => {
+  if((e.ctrlKey || e.metaKey) && e.key === "Enter"){ e.preventDefault(); runCode(); }
+  if(e.key === "Tab"){
+    e.preventDefault();
+    const s = codeEl.selectionStart, en = codeEl.selectionEnd;
+    codeEl.value = codeEl.value.slice(0,s) + "    " + codeEl.value.slice(en);
+    codeEl.selectionStart = codeEl.selectionEnd = s + 4;
+    syncHL();
+  }
+});
+
+async function runCode(){
+  const mode = document.getElementById("mode").value;
+  statTime.textContent = "Запуск...";
+  statSpeed.style.display = "none";
+  outEl.className = "";
+  outEl.textContent = "Выполняется...";
+  try{
+    const r = await fetch("/api/run", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({code:codeEl.value, mode, stdin:document.getElementById("stdin").value})
+    });
+    const d = await r.json();
+    if(d.error){ outEl.className="err"; outEl.textContent=d.error; statTime.textContent="Ошибка"; return; }
+    if(mode === "both"){
+      statTime.textContent = `JIT: ${d.jit.ms} мс | VM: ${d.vm.ms} мс`;
+      if(d.jit.ms > 0 && d.vm.ms > 0){
+        const k = (d.vm.ms / d.jit.ms).toFixed(1);
+        statSpeed.textContent = `JIT ×${k} быстрее`;
+        statSpeed.style.display = "inline-block";
+      }
+      outEl.textContent = `=== ARM64 JIT (${d.jit.ms} мс) ===\n${d.jit.stdout}${d.jit.stderr}\n=== VM (${d.vm.ms} мс) ===\n${d.vm.stdout}${d.vm.stderr}`;
+    } else {
+      const cur = d[mode];
+      statTime.textContent = `${mode.toUpperCase()}: ${cur.ms} мс`;
+      if(cur.stderr && !cur.stdout) outEl.className = "err";
+      outEl.textContent = (cur.stdout || "") + (cur.stderr ? "\n[stderr]\n" + cur.stderr : "") || "(пустой вывод)";
+    }
+  }catch(err){
+    outEl.className="err";
+    outEl.textContent = "Ошибка соединения с локальным сервером: " + err;
+    statTime.textContent = "Ошибка";
+  }
+}
+
+document.getElementById("runBtn").onclick = runCode;
+
+function renderDocs(){
+  const q = searchEl.value.trim().toLowerCase();
+  const list = DOCS.filter(d => (activeCat === "Все" || d.cat === activeCat) &&
+    (!q || d.name.toLowerCase().includes(q) || d.sig.toLowerCase().includes(q) || d.desc.toLowerCase().includes(q)));
+  docList.innerHTML = "";
+  for(const d of list){
+    const el = document.createElement("div");
+    el.className = "card";
+    el.innerHTML = `
+      <div class="card-top"><span class="sig">${esc(d.sig)}</span><span class="tag">${esc(d.cat)}</span></div>
+      <div class="desc">${esc(d.desc)}</div>
+      <div class="mini">${highlight(d.ex)}</div>
+      <div class="card-btns">
+        <button class="btn-ins">Вставить</button>
+        <button class="btn-cmp btn-try">▶ Тест</button>
+      </div>`;
+    el.querySelector(".btn-ins").onclick = () => {
+      codeEl.value = codeEl.value.trimEnd() + "\n\n" + d.ex + "\n";
+      syncHL(); switchTab("ed");
+    };
+    el.querySelector(".btn-try").onclick = () => {
+      codeEl.value = d.ex + "\n";
+      syncHL(); switchTab("ed"); runCode();
+    };
+    docList.appendChild(el);
+  }
+}
+
+const catNames = ["Все", ...new Set(DOCS.map(d => d.cat))];
+catNames.forEach(c => {
+  const b = document.createElement("button");
+  b.className = "cat" + (c === "Все" ? " active" : "");
+  b.textContent = c;
+  b.onclick = () => {
+    activeCat = c;
+    document.querySelectorAll(".cat").forEach(x => x.classList.toggle("active", x.textContent === c));
+    renderDocs();
+  };
+  catsEl.appendChild(b);
+});
+searchEl.addEventListener("input", renderDocs);
+
+function switchTab(t){
+  document.getElementById("paneEd").classList.toggle("show", t === "ed");
+  document.getElementById("paneDoc").classList.toggle("show", t === "doc");
+  document.getElementById("tabEd").classList.toggle("active", t === "ed");
+  document.getElementById("tabDoc").classList.toggle("active", t === "doc");
+}
+
+fetch("/api/examples").then(r=>r.json()).then(m=>{
+  examplesMap = m;
+  Object.keys(m).forEach(k=>{
+    const o = document.createElement("option");
+    o.value = k; o.textContent = k;
+    exSel.appendChild(o);
+  });
+});
+exSel.onchange = () => {
+  if(exSel.value && examplesMap[exSel.value]){
+    codeEl.value = examplesMap[exSel.value];
+    syncHL();
+  }
+};
+
+syncHL();
+renderDocs();
+</script>
+</body>
+</html>
