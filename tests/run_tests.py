@@ -17,6 +17,7 @@ CASES = [
     ("fn_str_param", 'fn greet(s: str) { out "Hi, " + s }\ngreet("Q\'otro")\n', "Hi, Q'otro\n"),
     ("recursion_fib", 'fn fib(n) {\n  if n <= 1 { return n }\n  return fib(n - 1) + fib(n - 2)\n}\nout fib(10)\n', "55\n"),
     ("div_mod_zero", 'out 10 / 0\nout 10 % 0\nout 10 % 3\n', "0\n0\n1\n"),
+    ("json_esc_test", 'out json_esc("a\"b\nc")\n', 'a\\"b\\nc\n'),
     ("json_nested", 'j = "{\\"u\\":{\\"n\\":\\"Q\\",\\"v\\":7}}"\nj |> json_get("u.n") |> out\nout json_num(j, "u.v")\n', "Q\n7\n"),
     ("file_io", 'write_file("t_io.txt", "ok123")\nout file_exists("t_io.txt")\nread_file("t_io.txt") |> out\n', "1\nok123\n"),
     ("math_ops", 'out abs(-9)\nout min(4, 2)\nout max(4, 2)\nout clamp(50, 0, 10)\nout sqrt(81)\n', "9\n2\n4\n10\n9\n"),

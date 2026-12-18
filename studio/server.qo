@@ -1,0 +1,51 @@
+# Q'otro Studio web server written in pure Q'otro (zero Python!)
+fn run_one(flag: str) {
+    t0 = time_ms()
+    out_s = exec("timeout 5 qotro " + flag + " .studio_tmp.qo < .studio_in.txt 2>&1")
+    ms = time_ms() - t0
+    return "{\"stdout\":\"" + json_esc(out_s) + "\",\"stderr\":\"\",\"code\":0,\"ms\":" + ms + "}"
+}
+
+srv = http_listen(8765)
+if srv < 0 {
+    out "Failed to bind 127.0.0.1:8765"
+} else {
+    out "Q'otro Studio (pure Q'otro server) -> http://127.0.0.1:8765"
+    out "Open this URL in your browser (Ctrl+C to stop)"
+    loop 1 {
+        req = http_accept(srv)
+        if req >= 0 {
+            path = http_path(req)
+            if path == "/" {
+                html = read_file("studio/index.html")
+                http_send(req, "text/html", html)
+            } else if path == "/api/examples" {
+                j = "{\"bench.qo\":\"" + json_esc(read_file("examples/bench.qo")) + "\""
+                j = j + ",\"demo.qo\":\"" + json_esc(read_file("examples/demo.qo")) + "\""
+                j = j + ",\"features.qo\":\"" + json_esc(read_file("examples/features.qo")) + "\""
+                j = j + ",\"batteries.qo\":\"" + json_esc(read_file("examples/batteries.qo")) + "\"}"
+                http_send(req, "application/json", j)
+            } else if path == "/api/run" {
+                body = http_body(req)
+                code = json_get(body, "code")
+                mode = json_get(body, "mode")
+                sin = json_get(body, "stdin")
+                write_file(".studio_tmp.qo", code)
+                write_file(".studio_in.txt", sin)
+                if mode == "both" {
+                    rj = run_one("--jit")
+                    rv = run_one("--vm")
+                    http_send(req, "application/json", "{\"jit\":" + rj + ",\"vm\":" + rv + "}")
+                } else if mode == "vm" {
+                    rv = run_one("--vm")
+                    http_send(req, "application/json", "{\"vm\":" + rv + "}")
+                } else {
+                    rj = run_one("--jit")
+                    http_send(req, "application/json", "{\"jit\":" + rj + "}")
+                }
+            } else {
+                http_send(req, "text/plain", "Not Found")
+            }
+        }
+    }
+}

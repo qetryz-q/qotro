@@ -40,7 +40,7 @@ install -m 755 "$DIR/qotro" "$BINDIR/qotro"
 
 cat > "$BINDIR/qotro-studio" <<SH
 #!/bin/sh
-exec python3 "$DIR/studio/server.py" "\$@"
+cd "$DIR" && exec "$BINDIR/qotro" "$DIR/studio/server.qo" "\$@"
 SH
 chmod +x "$BINDIR/qotro-studio"
 

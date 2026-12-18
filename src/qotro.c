@@ -8,6 +8,10 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 
 typedef enum {
     TOK_EOF, TOK_NL, TOK_INT, TOK_STR, TOK_IDENT,
@@ -46,6 +50,7 @@ static void next_tok(void) {
                 char esc = *src++;
                 if (esc == 'n') ch = '\n';
                 else if (esc == 't') ch = '\t';
+                else if (esc == 'r') ch = '\r';
                 else if (esc == '"') ch = '"';
                 else if (esc == '\\') ch = '\\';
                 else ch = esc;
@@ -133,7 +138,9 @@ typedef enum {
     BI_CONTAINS, BI_REPLACE, BI_SPLIT,
     BI_READ_FILE, BI_WRITE_FILE, BI_FILE_EXISTS,
     BI_JSON_GET, BI_JSON_NUM, BI_HTTP_GET, BI_EXEC,
-    BI_STREQ, BI_OUT_ARRI, BI_OUT_ARRS, BI_INT_CAT
+    BI_STREQ, BI_OUT_ARRI, BI_OUT_ARRS, BI_INT_CAT,
+    BI_JSON_ESC, BI_HTTP_LISTEN, BI_HTTP_ACCEPT,
+    BI_HTTP_METHOD, BI_HTTP_PATH, BI_HTTP_BODY, BI_HTTP_SEND
 } BuiltinId;
 
 /* ===== BUILT-IN RUNTIME (ARRAYS, STRINGS, FILES, JSON, HTTP) ===== */
@@ -199,7 +206,7 @@ static int q_isqrt(int n) {
     return (int)r;
 }
 
-#define MAX_STRS 8192
+#define MAX_STRS 65536
 typedef struct { char *data; int len; } QStr;
 static QStr q_strs[MAX_STRS];
 static int q_scount = 0;
@@ -392,6 +399,123 @@ static int q_exec(int cid) {
     return id;
 }
 
+
+static int q_json_esc(int sid) {
+    const char *p = q_cstr(sid);
+    size_t cap = (size_t)q_slen(sid) * 2 + 16, len = 0;
+    char *out = malloc(cap);
+    while (*p) {
+        unsigned char c = (unsigned char)*p++;
+        if (len + 8 > cap) { cap *= 2; out = realloc(out, cap); }
+        if (c == '"') { out[len++] = '\\'; out[len++] = '"'; }
+        else if (c == '\\') { out[len++] = '\\'; out[len++] = '\\'; }
+        else if (c == '\n') { out[len++] = '\\'; out[len++] = 'n'; }
+        else if (c == '\r') { out[len++] = '\\'; out[len++] = 'r'; }
+        else if (c == '\t') { out[len++] = '\\'; out[len++] = 't'; }
+        else if (c < 0x20) { len += (size_t)snprintf(out + len, 7, "\\u%04x", c); }
+        else out[len++] = (char)c;
+    }
+    int id = q_str_new(out, (int)len);
+    free(out);
+    return id;
+}
+
+#define MAX_REQS 64
+typedef struct { int fd; int method; int path; int body; } QReq;
+static QReq q_reqs[MAX_REQS];
+static int q_req_cur = 0;
+
+static int q_http_listen(int port) {
+    signal(SIGPIPE, SIG_IGN);
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    int opt = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons((uint16_t)port);
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) { close(fd); return -1; }
+    if (listen(fd, 16) < 0) { close(fd); return -1; }
+    return fd;
+}
+
+static int q_http_accept(int srv_fd) {
+    int cfd = accept(srv_fd, NULL, NULL);
+    if (cfd < 0) return -1;
+    size_t cap = 8192, len = 0;
+    char *buf = malloc(cap);
+    size_t hdr_end = 0;
+    long content_len = 0;
+    while (1) {
+        if (len + 2048 > cap) { cap *= 2; buf = realloc(buf, cap); }
+        ssize_t n = recv(cfd, buf + len, cap - len - 1, 0);
+        if (n <= 0) break;
+        len += (size_t)n;
+        buf[len] = '\0';
+        if (!hdr_end) {
+            char *sep = strstr(buf, "\r\n\r\n");
+            if (sep) {
+                hdr_end = (size_t)(sep - buf) + 4;
+                const char *p = buf;
+                while (p < sep) {
+                    if (!strncasecmp(p, "Content-Length:", 15)) {
+                        content_len = atol(p + 15);
+                        break;
+                    }
+                    const char *nl = strstr(p, "\r\n");
+                    if (!nl) break;
+                    p = nl + 2;
+                }
+            }
+        }
+        if (hdr_end && (long)(len - hdr_end) >= content_len) break;
+    }
+    char m_buf[16] = "GET", p_buf[1024] = "/";
+    if (len > 0) sscanf(buf, "%15s %1023s", m_buf, p_buf);
+    char *qmark = strchr(p_buf, '?');
+    if (qmark) *qmark = '\0';
+    int rid = q_req_cur;
+    q_req_cur = (q_req_cur + 1) % MAX_REQS;
+    q_reqs[rid].fd = cfd;
+    q_reqs[rid].method = q_str_new(m_buf, (int)strlen(m_buf));
+    q_reqs[rid].path = q_str_new(p_buf, (int)strlen(p_buf));
+    if (hdr_end && len > hdr_end)
+        q_reqs[rid].body = q_str_new(buf + hdr_end, (int)(len - hdr_end));
+    else
+        q_reqs[rid].body = q_str_new("", 0);
+    free(buf);
+    return rid;
+}
+
+static int q_http_send(int rid, int ctype_id, int body_id) {
+    if (rid < 0 || rid >= MAX_REQS || q_reqs[rid].fd < 0) return -1;
+    int fd = q_reqs[rid].fd;
+    const char *ct = q_cstr(ctype_id);
+    const char *body = q_cstr(body_id);
+    int blen = q_slen(body_id);
+    char hdr[512];
+    int hlen = snprintf(hdr, sizeof(hdr),
+        "HTTP/1.1 200 OK\r\nContent-Type: %s; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
+        ct, blen);
+    size_t sent = 0;
+    while (sent < (size_t)hlen) {
+        ssize_t n = send(fd, hdr + sent, (size_t)hlen - sent, 0);
+        if (n <= 0) break;
+        sent += (size_t)n;
+    }
+    sent = 0;
+    while (sent < (size_t)blen) {
+        ssize_t n = send(fd, body + sent, (size_t)blen - sent, 0);
+        if (n <= 0) break;
+        sent += (size_t)n;
+    }
+    close(fd);
+    q_reqs[rid].fd = -1;
+    return blen;
+}
+
 static int q_builtin(int id, int a, int b, int c) {
     switch (id) {
         case BI_IN: { int v = 0; if (scanf("%d", &v) != 1) return 0; return v; }
@@ -433,6 +557,13 @@ static int q_builtin(int id, int a, int b, int c) {
         case BI_HTTP_GET: return q_http_get(a);
         case BI_EXEC: return q_exec(a);
         case BI_STREQ: return strcmp(q_cstr(a), q_cstr(b)) == 0 ? 1 : 0;
+        case BI_JSON_ESC: return q_json_esc(a);
+        case BI_HTTP_LISTEN: return q_http_listen(a);
+        case BI_HTTP_ACCEPT: return q_http_accept(a);
+        case BI_HTTP_METHOD: return (a >= 0 && a < MAX_REQS) ? q_reqs[a].method : q_str_new("", 0);
+        case BI_HTTP_PATH: return (a >= 0 && a < MAX_REQS) ? q_reqs[a].path : q_str_new("", 0);
+        case BI_HTTP_BODY: return (a >= 0 && a < MAX_REQS) ? q_reqs[a].body : q_str_new("", 0);
+        case BI_HTTP_SEND: return q_http_send(a, b, c);
         case BI_INT_CAT: { char buf[32]; int n = snprintf(buf, sizeof(buf), "%d", a); return q_str_cat(q_str_new(buf, n), b); }
         case BI_OUT_ARRI: {
             printf("[");
@@ -462,7 +593,10 @@ static int builtin_find(const char *s, int len) {
         {"contains", BI_CONTAINS}, {"replace", BI_REPLACE}, {"split", BI_SPLIT},
         {"read_file", BI_READ_FILE}, {"write_file", BI_WRITE_FILE}, {"file_exists", BI_FILE_EXISTS},
         {"json_get", BI_JSON_GET}, {"json_num", BI_JSON_NUM},
-        {"http_get", BI_HTTP_GET}, {"exec", BI_EXEC}
+        {"http_get", BI_HTTP_GET}, {"exec", BI_EXEC},
+        {"json_esc", BI_JSON_ESC}, {"http_listen", BI_HTTP_LISTEN}, {"http_accept", BI_HTTP_ACCEPT},
+        {"http_method", BI_HTTP_METHOD}, {"http_path", BI_HTTP_PATH}, {"http_body", BI_HTTP_BODY},
+        {"http_send", BI_HTTP_SEND}
     };
     for (size_t i = 0; i < sizeof(tbl)/sizeof(tbl[0]); i++) {
         if ((int)strlen(tbl[i].name) == len && !memcmp(tbl[i].name, s, (size_t)len))
@@ -488,7 +622,8 @@ static int cur_fn = -1;
 
 static QType builtin_ret_type(int bid) {
     if (bid == BI_CAT || bid == BI_STR || bid == BI_REPLACE ||
-        bid == BI_READ_FILE || bid == BI_JSON_GET || bid == BI_HTTP_GET || bid == BI_EXEC)
+        bid == BI_READ_FILE || bid == BI_JSON_GET || bid == BI_HTTP_GET || bid == BI_EXEC ||
+        bid == BI_JSON_ESC || bid == BI_HTTP_METHOD || bid == BI_HTTP_PATH || bid == BI_HTTP_BODY)
         return TY_STR;
     if (bid == BI_SPLIT) return TY_ARR_STR;
     if (bid == BI_ARR) return TY_ARR_INT;
