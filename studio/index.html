@@ -146,14 +146,24 @@ const DOCS = [
   {name:"exec", cat:"Files & Net", sig:"exec(cmd)", desc:"Runs a shell command and returns its stdout as a string.", ex:"exec(\"uname -m\") |> out"},
   {name:"time_ms / sleep", cat:"Time & Math", sig:"time_ms() | sleep(ms)", desc:"Monotonic millisecond timer from program start and sleep.", ex:"t0 = time_ms()\nsleep(25)\nout time_ms() - t0"},
   {name:"rand", cat:"Time & Math", sig:"rand(lo, hi)", desc:"Random integer in [lo, hi] with automatic seeding.", ex:"out rand(1, 100)\nout rand(1, 100)"},
+  {name:"for / break / continue", cat:"Core", sig:"for x in arr { ... break / continue }", desc:"Iterates over integer or string arrays with break and continue support.", ex:"for w in split(\"a,b,c\", \",\") {\n  if w == \"b\" { continue }\n  out w\n}"},
+  {name:"true / false", cat:"Core", sig:"true | false", desc:"Boolean literals (1 and 0) for conditions and loops.", ex:"ok = true\nif ok and not false {\n  out \"Ready!\"\n}"},
+  {name:"import", cat:"Core", sig:"import \"lib.qo\"", desc:"Includes another .qo module relative to the current file (include-once).", ex:"# import \"helpers.qo\"\nout \"Modules supported!\""},
+  {name:"map / mset / mget", cat:"Maps", sig:"m = map() | m[\"k\"] = v | m[\"k\"] | mhas | mdel | mlen | mkeys", desc:"Built-in string-keyed hash map with automatic integer-to-string value conversion.", ex:"m = map()\nm[\"lang\"] = \"Q'otro\"\nm[\"ver\"] = 5\nout m\nout mkeys(m)"},
+  {name:"http_post", cat:"Files & Net", sig:"http_post(url, json_body)", desc:"Built-in HTTP/HTTPS POST request sending JSON data.", ex:"# r = http_post(\"https://httpbin.org/post\", \"{\\\"ok\\\":true}\")\nout \"http_post ready\""},
+  {name:"http_listen / http_send", cat:"Files & Net", sig:"http_listen(port) | http_accept(srv) | http_method | http_path | http_body | http_send | http_send_status", desc:"Built-in zero-dependency POSIX HTTP server (used by Q'otro Studio itself).", ex:"# srv = http_listen(8080)\n# req = http_accept(srv)\n# http_send_status(req, 200, \"text/plain\", \"Hello!\")\nout \"Built-in HTTP server ready\""},
+  {name:"json_esc", cat:"Files & Net", sig:"json_esc(s)", desc:"Escapes quotes, backslashes, and control characters for safe JSON serialization.", ex:"out json_esc(\"Line 1\\n\\\"Q'otro\\\"\")"},
+  {name:"args / env / mem_mark", cat:"System", sig:"args() | env(name) | mem_mark() | mem_reset(mk)", desc:"CLI arguments, environment variables, and O(1) arena memory reset for long-running servers.", ex:"mk = mem_mark()\nout slen(env(\"PATH\")) > 0\nmem_reset(mk)"},
   {name:"abs / min / max / clamp / sqrt", cat:"Time & Math", sig:"abs(x) | min(a,b) | max(a,b) | clamp(x,lo,hi) | sqrt(x)", desc:"Built-in math utilities with zero imports.", ex:"out abs(-42)\nout min(7, 3)\nout max(7, 3)\nout clamp(150, 0, 100)\nout sqrt(256)"}
 ];
 
-const KEYWORDS = new Set(["fn","if","else","loop","return","out","in","and","or","not"]);
+const KEYWORDS = new Set(["fn","if","else","loop","for","break","continue","return","out","in","import","true","false","and","or","not"]);
 const BUILTINS = new Set([
   "outs","cat","str","num","slen","contains","replace","split",
   "arr","len","push","read_file","write_file","file_exists",
-  "json_get","json_num","http_get","exec",
+  "json_get","json_num","json_esc","http_get","http_post","exec",
+  "http_listen","http_accept","http_method","http_path","http_body","http_send","http_send_status",
+  "map","mset","mget","mhas","mdel","mlen","mkeys","mem_mark","mem_reset","args","env",
   "time_ms","sleep","rand","abs","min","max","clamp","sqrt"
 ]);
 

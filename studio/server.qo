@@ -12,7 +12,8 @@ if srv < 0 {
 } else {
     out "Q'otro Studio (pure Q'otro server) -> http://127.0.0.1:8765"
     out "Open this URL in your browser (Ctrl+C to stop)"
-    loop 1 {
+    loop true {
+        mk = mem_mark()
         req = http_accept(srv)
         if req >= 0 {
             path = http_path(req)
@@ -44,8 +45,9 @@ if srv < 0 {
                     http_send(req, "application/json", "{\"jit\":" + rj + "}")
                 }
             } else {
-                http_send(req, "text/plain", "Not Found")
+                http_send_status(req, 404, "text/plain", "Not Found")
             }
         }
+        mem_reset(mk)
     }
 }

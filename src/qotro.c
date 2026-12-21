@@ -1,7 +1,9 @@
+#define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <ctype.h>
 #include <stdint.h>
 #include <time.h>
@@ -12,10 +14,17 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <setjmp.h>
+
+#define QOTRO_VERSION "0.5.0"
+
+/* ===== LEXER ===== */
 
 typedef enum {
     TOK_EOF, TOK_NL, TOK_INT, TOK_STR, TOK_IDENT,
-    TOK_IF, TOK_ELSE, TOK_LOOP, TOK_FN, TOK_RET, TOK_OUT, TOK_IN,
+    TOK_IF, TOK_ELSE, TOK_LOOP, TOK_FOR, TOK_BREAK, TOK_CONT,
+    TOK_FN, TOK_RET, TOK_OUT, TOK_IN, TOK_IMPORT,
+    TOK_TRUE, TOK_FALSE,
     TOK_AND, TOK_OR, TOK_NOT,
     TOK_PLUS, TOK_MINUS, TOK_STAR, TOK_SLASH, TOK_MOD,
     TOK_EQ, TOK_EQEQ, TOK_NEQ, TOK_LT, TOK_GT, TOK_LE, TOK_GE,
@@ -29,23 +38,41 @@ typedef struct {
     const char *start;
     int len;
     int val;
+    int line;
 } Token;
 
 static const char *src;
 static Token cur;
+static int cur_line = 1;
+static int repl_mode = 0;
+static jmp_buf repl_jmp;
+
+static void q_fail(void) {
+    if (repl_mode) longjmp(repl_jmp, 1);
+    exit(1);
+}
 
 static int q_str_new(const char *s, int len);
 
 static void next_tok(void) {
     while (*src == ' ' || *src == '\t' || *src == '\r') src++;
     if (*src == '#') { while (*src && *src != '\n') src++; }
+    cur.line = cur_line;
     if (*src == '\0') { cur.type = TOK_EOF; return; }
-    if (*src == '\n') { while (*src == '\n') src++; cur.type = TOK_NL; return; }
+    if (*src == '\n') {
+        while (*src == '\n') { cur_line++; src++; }
+        cur.type = TOK_NL;
+        return;
+    }
     if (*src == '"') {
+        int start_line = cur_line;
         src++;
-        char tmp[4096]; int n = 0;
+        size_t cap = 256, n = 0;
+        char *tmp = malloc(cap);
+        if (!tmp) { perror("malloc"); exit(1); }
         while (*src && *src != '"') {
             char ch = *src++;
+            if (ch == '\n') cur_line++;
             if (ch == '\\' && *src) {
                 char esc = *src++;
                 if (esc == 'n') ch = '\n';
@@ -55,12 +82,23 @@ static void next_tok(void) {
                 else if (esc == '\\') ch = '\\';
                 else ch = esc;
             }
-            if (n < (int)sizeof(tmp) - 1) tmp[n++] = ch;
+            if (n + 2 > cap) {
+                cap *= 2;
+                char *nt = realloc(tmp, cap);
+                if (!nt) { free(tmp); perror("realloc"); exit(1); }
+                tmp = nt;
+            }
+            tmp[n++] = ch;
         }
-        if (*src != '"') { fprintf(stderr, "Syntax error: unterminated string\n"); exit(1); }
+        if (*src != '"') {
+            free(tmp);
+            fprintf(stderr, "[line %d] Syntax error: unterminated string\n", start_line);
+            q_fail();
+        }
         src++;
         cur.type = TOK_STR;
-        cur.val = q_str_new(tmp, n);
+        cur.val = q_str_new(tmp, (int)n);
+        free(tmp);
         return;
     }
     if (isdigit((unsigned char)*src)) {
@@ -75,10 +113,16 @@ static void next_tok(void) {
         if (cur.len == 2 && !memcmp(cur.start, "if", 2)) cur.type = TOK_IF;
         else if (cur.len == 4 && !memcmp(cur.start, "else", 4)) cur.type = TOK_ELSE;
         else if (cur.len == 4 && !memcmp(cur.start, "loop", 4)) cur.type = TOK_LOOP;
+        else if (cur.len == 3 && !memcmp(cur.start, "for", 3)) cur.type = TOK_FOR;
+        else if (cur.len == 5 && !memcmp(cur.start, "break", 5)) cur.type = TOK_BREAK;
+        else if (cur.len == 8 && !memcmp(cur.start, "continue", 8)) cur.type = TOK_CONT;
         else if (cur.len == 2 && !memcmp(cur.start, "fn", 2)) cur.type = TOK_FN;
         else if (cur.len == 6 && !memcmp(cur.start, "return", 6)) cur.type = TOK_RET;
         else if (cur.len == 3 && !memcmp(cur.start, "out", 3)) cur.type = TOK_OUT;
         else if (cur.len == 2 && !memcmp(cur.start, "in", 2)) cur.type = TOK_IN;
+        else if (cur.len == 6 && !memcmp(cur.start, "import", 6)) cur.type = TOK_IMPORT;
+        else if (cur.len == 4 && !memcmp(cur.start, "true", 4)) cur.type = TOK_TRUE;
+        else if (cur.len == 5 && !memcmp(cur.start, "false", 5)) cur.type = TOK_FALSE;
         else if (cur.len == 3 && !memcmp(cur.start, "and", 3)) cur.type = TOK_AND;
         else if (cur.len == 2 && !memcmp(cur.start, "or", 2)) cur.type = TOK_OR;
         else if (cur.len == 3 && !memcmp(cur.start, "not", 3)) cur.type = TOK_NOT;
@@ -109,15 +153,17 @@ static void next_tok(void) {
             const char *u = src - 1;
             int ulen = 1;
             while (((unsigned char)u[ulen] & 0xC0) == 0x80) ulen++;
-            fprintf(stderr, "Unknown character: '%.*s'\n", ulen, u);
+            fprintf(stderr, "[line %d] Unknown character: '%.*s'\n", cur_line, ulen, u);
         } else {
-            fprintf(stderr, "Unknown character: '%c'\n", c);
+            fprintf(stderr, "[line %d] Unknown character: '%c'\n", cur_line, c);
         }
-        exit(1);
+        q_fail();
     }
 }
 
 static void skip_nl(void) { while (cur.type == TOK_NL) next_tok(); }
+
+/* ===== BYTECODE & BUILTIN IDS ===== */
 
 typedef enum {
     OP_CONST, OP_LOAD, OP_STORE,
@@ -140,12 +186,19 @@ typedef enum {
     BI_JSON_GET, BI_JSON_NUM, BI_HTTP_GET, BI_EXEC,
     BI_STREQ, BI_OUT_ARRI, BI_OUT_ARRS, BI_INT_CAT,
     BI_JSON_ESC, BI_HTTP_LISTEN, BI_HTTP_ACCEPT,
-    BI_HTTP_METHOD, BI_HTTP_PATH, BI_HTTP_BODY, BI_HTTP_SEND
+    BI_HTTP_METHOD, BI_HTTP_PATH, BI_HTTP_BODY, BI_HTTP_SEND,
+    BI_HTTP_SEND_STATUS, BI_HTTP_POST,
+    BI_MAP, BI_MSET, BI_MGET, BI_MHAS, BI_MDEL, BI_MLEN, BI_MKEYS, BI_OUT_MAP,
+    BI_MEM_MARK, BI_MEM_RESET,
+    BI_ARGS, BI_ENV
 } BuiltinId;
 
-/* ===== BUILT-IN RUNTIME (ARRAYS, STRINGS, FILES, JSON, HTTP) ===== */
+/* ===== BUILT-IN RUNTIME (ARRAYS, STRINGS, MAPS, FILES, JSON, HTTP) ===== */
 
-#define MAX_ARRAYS 8192
+static int g_script_argc = 0;
+static char **g_script_argv = NULL;
+
+#define MAX_ARRAYS 16384
 typedef struct { int *data; int len; int cap; } QArray;
 static QArray q_arrays[MAX_ARRAYS];
 static int q_acount = 0;
@@ -212,7 +265,7 @@ static QStr q_strs[MAX_STRS];
 static int q_scount = 0;
 
 static int q_str_new(const char *p, int len) {
-    if (q_scount >= MAX_STRS) { fprintf(stderr, "Runtime error: string limit reached\n"); exit(1); }
+    if (q_scount >= MAX_STRS) { fprintf(stderr, "Runtime error: string limit reached (use mem_mark/mem_reset in long loops)\n"); exit(1); }
     if (len < 0) len = 0;
     char *d = malloc((size_t)len + 1);
     if (!d) { perror("malloc"); exit(1); }
@@ -282,6 +335,107 @@ static int q_str_split(int sid, int sepid) {
     return aid;
 }
 
+/* ===== HASH MAPS ===== */
+
+#define MAX_MAPS 4096
+typedef struct { int key; int val; } QMapEntry;
+typedef struct { QMapEntry *entries; int len; int cap; } QMap;
+static QMap q_maps[MAX_MAPS];
+static int q_mcount = 0;
+
+static int q_map_new(void) {
+    if (q_mcount >= MAX_MAPS) { fprintf(stderr, "Runtime error: map limit reached\n"); exit(1); }
+    int id = q_mcount++;
+    q_maps[id] = (QMap){ NULL, 0, 0 };
+    return id;
+}
+
+static int q_map_find(QMap *m, const char *k) {
+    for (int i = 0; i < m->len; i++) {
+        if (strcmp(q_cstr(m->entries[i].key), k) == 0) return i;
+    }
+    return -1;
+}
+
+static int q_map_set(int mid, int kid, int vid) {
+    if (mid < 0 || mid >= q_mcount) return 0;
+    QMap *m = &q_maps[mid];
+    int idx = q_map_find(m, q_cstr(kid));
+    if (idx >= 0) { m->entries[idx].val = vid; return m->len; }
+    if (m->len >= m->cap) {
+        int ncap = m->cap < 8 ? 8 : m->cap * 2;
+        QMapEntry *ne = realloc(m->entries, (size_t)ncap * sizeof(QMapEntry));
+        if (!ne) { perror("realloc"); exit(1); }
+        m->entries = ne; m->cap = ncap;
+    }
+    m->entries[m->len++] = (QMapEntry){ kid, vid };
+    return m->len;
+}
+
+static int q_map_get(int mid, int kid) {
+    if (mid < 0 || mid >= q_mcount) return q_str_new("", 0);
+    int idx = q_map_find(&q_maps[mid], q_cstr(kid));
+    return idx >= 0 ? q_maps[mid].entries[idx].val : q_str_new("", 0);
+}
+
+static int q_map_has(int mid, int kid) {
+    if (mid < 0 || mid >= q_mcount) return 0;
+    return q_map_find(&q_maps[mid], q_cstr(kid)) >= 0 ? 1 : 0;
+}
+
+static int q_map_del(int mid, int kid) {
+    if (mid < 0 || mid >= q_mcount) return 0;
+    QMap *m = &q_maps[mid];
+    int idx = q_map_find(m, q_cstr(kid));
+    if (idx < 0) return 0;
+    for (int i = idx; i < m->len - 1; i++) m->entries[i] = m->entries[i + 1];
+    m->len--;
+    return 1;
+}
+
+static int q_map_keys(int mid) {
+    int aid = q_arr_new(0);
+    if (mid < 0 || mid >= q_mcount) return aid;
+    QMap *m = &q_maps[mid];
+    for (int i = 0; i < m->len; i++) q_arr_push(aid, m->entries[i].key);
+    return aid;
+}
+
+/* ===== ARENA MARK / RESET (ZERO-LEAK LONG-RUNNING SERVERS) ===== */
+
+#define MAX_MARKS 64
+typedef struct { int scount; int acount; int mcount; } QMark;
+static QMark q_marks[MAX_MARKS];
+static int q_mark_cur = 0;
+
+static int q_mem_mark(void) {
+    int id = q_mark_cur;
+    q_mark_cur = (q_mark_cur + 1) % MAX_MARKS;
+    q_marks[id] = (QMark){ q_scount, q_acount, q_mcount };
+    return id;
+}
+
+static int q_mem_reset(int id) {
+    if (id < 0 || id >= MAX_MARKS) return 0;
+    QMark mk = q_marks[id];
+    int freed = 0;
+    if (mk.scount >= 0 && mk.scount <= q_scount) {
+        for (int i = mk.scount; i < q_scount; i++) { free(q_strs[i].data); q_strs[i].data = NULL; freed++; }
+        q_scount = mk.scount;
+    }
+    if (mk.acount >= 0 && mk.acount <= q_acount) {
+        for (int i = mk.acount; i < q_acount; i++) { free(q_arrays[i].data); q_arrays[i].data = NULL; freed++; }
+        q_acount = mk.acount;
+    }
+    if (mk.mcount >= 0 && mk.mcount <= q_mcount) {
+        for (int i = mk.mcount; i < q_mcount; i++) { free(q_maps[i].entries); q_maps[i].entries = NULL; freed++; }
+        q_mcount = mk.mcount;
+    }
+    return freed;
+}
+
+/* ===== FILES, JSON, HTTP, EXEC ===== */
+
 static int q_read_file(int pid) {
     FILE *f = fopen(q_cstr(pid), "rb");
     if (!f) return q_str_new("", 0);
@@ -337,6 +491,7 @@ static int q_json_get(int jid, int kid) {
                 char esc = *cur_p++;
                 if (esc == 'n') ch = '\n';
                 else if (esc == 't') ch = '\t';
+                else if (esc == 'r') ch = '\r';
                 else ch = esc;
             }
             if (len + 2 > cap) { cap *= 2; out = realloc(out, cap); }
@@ -380,6 +535,41 @@ static int q_http_get(int uid) {
     return id;
 }
 
+static int q_http_post(int uid, int bid) {
+    int fd[2];
+    if (pipe(fd) != 0) return q_str_new("", 0);
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(fd[0]);
+        dup2(fd[1], STDOUT_FILENO);
+        close(fd[1]);
+        char *args[] = {
+            "curl", "-fsSL", "--max-time", "10",
+            "-X", "POST",
+            "-H", "Content-Type: application/json",
+            "--data-raw", (char *)q_cstr(bid),
+            (char *)q_cstr(uid), NULL
+        };
+        execvp("curl", args);
+        _exit(127);
+    }
+    close(fd[1]);
+    size_t cap = 4096, len = 0;
+    char *buf = malloc(cap);
+    char tmp[1024];
+    ssize_t n;
+    while ((n = read(fd[0], tmp, sizeof(tmp))) > 0) {
+        if (len + (size_t)n + 1 > cap) { cap = (len + (size_t)n + 1) * 2; buf = realloc(buf, cap); }
+        memcpy(buf + len, tmp, (size_t)n);
+        len += (size_t)n;
+    }
+    close(fd[0]);
+    if (pid > 0) waitpid(pid, NULL, 0);
+    int id = q_str_new(buf, (int)len);
+    free(buf);
+    return id;
+}
+
 static int q_exec(int cid) {
     FILE *p = popen(q_cstr(cid), "r");
     if (!p) return q_str_new("", 0);
@@ -398,7 +588,6 @@ static int q_exec(int cid) {
     free(buf);
     return id;
 }
-
 
 static int q_json_esc(int sid) {
     const char *p = q_cstr(sid);
@@ -489,7 +678,20 @@ static int q_http_accept(int srv_fd) {
     return rid;
 }
 
-static int q_http_send(int rid, int ctype_id, int body_id) {
+static const char *http_status_text(int status) {
+    if (status == 200) return "OK";
+    if (status == 201) return "Created";
+    if (status == 204) return "No Content";
+    if (status == 400) return "Bad Request";
+    if (status == 401) return "Unauthorized";
+    if (status == 403) return "Forbidden";
+    if (status == 404) return "Not Found";
+    if (status == 405) return "Method Not Allowed";
+    if (status == 500) return "Internal Server Error";
+    return "OK";
+}
+
+static int q_http_send_status(int rid, int status, int ctype_id, int body_id) {
     if (rid < 0 || rid >= MAX_REQS || q_reqs[rid].fd < 0) return -1;
     int fd = q_reqs[rid].fd;
     const char *ct = q_cstr(ctype_id);
@@ -497,8 +699,8 @@ static int q_http_send(int rid, int ctype_id, int body_id) {
     int blen = q_slen(body_id);
     char hdr[512];
     int hlen = snprintf(hdr, sizeof(hdr),
-        "HTTP/1.1 200 OK\r\nContent-Type: %s; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
-        ct, blen);
+        "HTTP/1.1 %d %s\r\nContent-Type: %s; charset=utf-8\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
+        status, http_status_text(status), ct, blen);
     size_t sent = 0;
     while (sent < (size_t)hlen) {
         ssize_t n = send(fd, hdr + sent, (size_t)hlen - sent, 0);
@@ -516,7 +718,7 @@ static int q_http_send(int rid, int ctype_id, int body_id) {
     return blen;
 }
 
-static int q_builtin(int id, int a, int b, int c) {
+static int q_builtin(int id, int a, int b, int c, int d) {
     switch (id) {
         case BI_IN: { int v = 0; if (scanf("%d", &v) != 1) return 0; return v; }
         case BI_ARR: return q_arr_new(a);
@@ -555,6 +757,7 @@ static int q_builtin(int id, int a, int b, int c) {
         case BI_JSON_GET: return q_json_get(a, b);
         case BI_JSON_NUM: return atoi(q_cstr(q_json_get(a, b)));
         case BI_HTTP_GET: return q_http_get(a);
+        case BI_HTTP_POST: return q_http_post(a, b);
         case BI_EXEC: return q_exec(a);
         case BI_STREQ: return strcmp(q_cstr(a), q_cstr(b)) == 0 ? 1 : 0;
         case BI_JSON_ESC: return q_json_esc(a);
@@ -563,7 +766,27 @@ static int q_builtin(int id, int a, int b, int c) {
         case BI_HTTP_METHOD: return (a >= 0 && a < MAX_REQS) ? q_reqs[a].method : q_str_new("", 0);
         case BI_HTTP_PATH: return (a >= 0 && a < MAX_REQS) ? q_reqs[a].path : q_str_new("", 0);
         case BI_HTTP_BODY: return (a >= 0 && a < MAX_REQS) ? q_reqs[a].body : q_str_new("", 0);
-        case BI_HTTP_SEND: return q_http_send(a, b, c);
+        case BI_HTTP_SEND: return q_http_send_status(a, 200, b, c);
+        case BI_HTTP_SEND_STATUS: return q_http_send_status(a, b, c, d);
+        case BI_MAP: return q_map_new();
+        case BI_MSET: return q_map_set(a, b, c);
+        case BI_MGET: return q_map_get(a, b);
+        case BI_MHAS: return q_map_has(a, b);
+        case BI_MDEL: return q_map_del(a, b);
+        case BI_MLEN: return (a >= 0 && a < q_mcount) ? q_maps[a].len : 0;
+        case BI_MKEYS: return q_map_keys(a);
+        case BI_MEM_MARK: return q_mem_mark();
+        case BI_MEM_RESET: return q_mem_reset(a);
+        case BI_ARGS: {
+            int aid = q_arr_new(0);
+            for (int k = 0; k < g_script_argc; k++)
+                q_arr_push(aid, q_str_new(g_script_argv[k], (int)strlen(g_script_argv[k])));
+            return aid;
+        }
+        case BI_ENV: {
+            const char *v = getenv(q_cstr(a));
+            return q_str_new(v ? v : "", v ? (int)strlen(v) : 0);
+        }
         case BI_INT_CAT: { char buf[32]; int n = snprintf(buf, sizeof(buf), "%d", a); return q_str_cat(q_str_new(buf, n), b); }
         case BI_OUT_ARRI: {
             printf("[");
@@ -579,6 +802,15 @@ static int q_builtin(int id, int a, int b, int c) {
             }
             printf("]\n"); return 0;
         }
+        case BI_OUT_MAP: {
+            printf("{");
+            if (a >= 0 && a < q_mcount) {
+                QMap *m = &q_maps[a];
+                for (int k = 0; k < m->len; k++)
+                    printf("%s\"%s\": \"%s\"", k ? ", " : "", q_cstr(m->entries[k].key), q_cstr(m->entries[k].val));
+            }
+            printf("}\n"); return 0;
+        }
         default: return 0;
     }
 }
@@ -593,10 +825,14 @@ static int builtin_find(const char *s, int len) {
         {"contains", BI_CONTAINS}, {"replace", BI_REPLACE}, {"split", BI_SPLIT},
         {"read_file", BI_READ_FILE}, {"write_file", BI_WRITE_FILE}, {"file_exists", BI_FILE_EXISTS},
         {"json_get", BI_JSON_GET}, {"json_num", BI_JSON_NUM},
-        {"http_get", BI_HTTP_GET}, {"exec", BI_EXEC},
+        {"http_get", BI_HTTP_GET}, {"http_post", BI_HTTP_POST}, {"exec", BI_EXEC},
         {"json_esc", BI_JSON_ESC}, {"http_listen", BI_HTTP_LISTEN}, {"http_accept", BI_HTTP_ACCEPT},
         {"http_method", BI_HTTP_METHOD}, {"http_path", BI_HTTP_PATH}, {"http_body", BI_HTTP_BODY},
-        {"http_send", BI_HTTP_SEND}
+        {"http_send", BI_HTTP_SEND}, {"http_send_status", BI_HTTP_SEND_STATUS},
+        {"map", BI_MAP}, {"mset", BI_MSET}, {"mget", BI_MGET}, {"mhas", BI_MHAS},
+        {"mdel", BI_MDEL}, {"mlen", BI_MLEN}, {"mkeys", BI_MKEYS},
+        {"mem_mark", BI_MEM_MARK}, {"mem_reset", BI_MEM_RESET},
+        {"args", BI_ARGS}, {"env", BI_ENV}
     };
     for (size_t i = 0; i < sizeof(tbl)/sizeof(tbl[0]); i++) {
         if ((int)strlen(tbl[i].name) == len && !memcmp(tbl[i].name, s, (size_t)len))
@@ -608,42 +844,69 @@ static int builtin_find(const char *s, int len) {
 /* ===== BYTECODE COMPILER & TYPE CHECKER ===== */
 
 #define MAX_CODE 65536
-#define MAX_LOCALS 64
+#define MAX_LOCALS 128
 #define MAX_FNS 128
 
-typedef enum { TY_INT = 0, TY_STR = 1, TY_ARR_INT = 2, TY_ARR_STR = 3 } QType;
+typedef enum { TY_INT = 0, TY_STR = 1, TY_ARR_INT = 2, TY_ARR_STR = 3, TY_MAP = 4 } QType;
 static int code[MAX_CODE], clen = 0;
-static char var_names[MAX_LOCALS][32];
-static QType var_types[MAX_LOCALS];
-static int vcount = 0;
+
+typedef struct {
+    char names[MAX_LOCALS][32];
+    QType types[MAX_LOCALS];
+    int count;
+} Scope;
+static Scope scopes[MAX_FNS + 1];
+static int cur_scope = 0;
+
 typedef struct { char name[32]; int addr; int params[8]; int pcount; QType ret_type; } Fn;
 static Fn fns[MAX_FNS]; static int fcount = 0;
 static int cur_fn = -1;
 
+typedef struct {
+    int cont_target;
+    int breaks[64]; int bcount;
+    int conts[64];  int ccount;
+} LoopCtx;
+static LoopCtx loop_stack[32];
+static int loop_depth = 0;
+static int for_uid = 0;
+
+static char imported_files[64][512];
+static int imported_count = 0;
+static char cur_dir[256] = ".";
+
 static QType builtin_ret_type(int bid) {
     if (bid == BI_CAT || bid == BI_STR || bid == BI_REPLACE ||
-        bid == BI_READ_FILE || bid == BI_JSON_GET || bid == BI_HTTP_GET || bid == BI_EXEC ||
-        bid == BI_JSON_ESC || bid == BI_HTTP_METHOD || bid == BI_HTTP_PATH || bid == BI_HTTP_BODY)
+        bid == BI_READ_FILE || bid == BI_JSON_GET || bid == BI_HTTP_GET || bid == BI_HTTP_POST ||
+        bid == BI_EXEC || bid == BI_JSON_ESC || bid == BI_HTTP_METHOD || bid == BI_HTTP_PATH ||
+        bid == BI_HTTP_BODY || bid == BI_MGET || bid == BI_ENV)
         return TY_STR;
-    if (bid == BI_SPLIT) return TY_ARR_STR;
+    if (bid == BI_SPLIT || bid == BI_MKEYS || bid == BI_ARGS) return TY_ARR_STR;
     if (bid == BI_ARR) return TY_ARR_INT;
+    if (bid == BI_MAP) return TY_MAP;
     return TY_INT;
 }
 
-static int emit(int x) { code[clen] = x; return clen++; }
+static int emit(int x) {
+    if (clen >= MAX_CODE) { fprintf(stderr, "[line %d] Error: bytecode limit reached\n", cur.line); q_fail(); }
+    code[clen] = x;
+    return clen++;
+}
 
 static int var_find(const char *s, int len) {
+    Scope *sc = &scopes[cur_scope];
     if (len > 31) len = 31;
-    for (int i = 0; i < vcount; i++)
-        if ((int)strlen(var_names[i]) == len && !memcmp(var_names[i], s, (size_t)len)) return i;
+    for (int i = 0; i < sc->count; i++)
+        if ((int)strlen(sc->names[i]) == len && !memcmp(sc->names[i], s, (size_t)len)) return i;
     return -1;
 }
 
 static int var_require(const char *s, int len) {
     int id = var_find(s, len);
     if (id < 0) {
-        fprintf(stderr, "Error: undefined variable '%.*s' (wrap text in quotes \"%.*s\")\n", len, s, len, s);
-        exit(1);
+        fprintf(stderr, "[line %d] Error: undefined variable '%.*s' (wrap text in quotes \"%.*s\")\n",
+                cur.line, len, s, len, s);
+        q_fail();
     }
     return id;
 }
@@ -651,10 +914,16 @@ static int var_require(const char *s, int len) {
 static int var_id(const char *s, int len) {
     int id = var_find(s, len);
     if (id >= 0) return id;
+    Scope *sc = &scopes[cur_scope];
+    if (sc->count >= MAX_LOCALS) {
+        fprintf(stderr, "[line %d] Error: too many local variables (max %d)\n", cur.line, MAX_LOCALS);
+        q_fail();
+    }
     if (len > 31) len = 31;
-    memcpy(var_names[vcount], s, (size_t)len); var_names[vcount][len] = '\0';
-    var_types[vcount] = TY_INT;
-    return vcount++;
+    memcpy(sc->names[sc->count], s, (size_t)len);
+    sc->names[sc->count][len] = '\0';
+    sc->types[sc->count] = TY_INT;
+    return sc->count++;
 }
 
 static int fn_find(const char *s, int len) {
@@ -664,7 +933,10 @@ static int fn_find(const char *s, int len) {
 }
 
 static void expect(TokenType t, const char *msg) {
-    if (cur.type != t) { fprintf(stderr, "Syntax error: expected %s\n", msg); exit(1); }
+    if (cur.type != t) {
+        fprintf(stderr, "[line %d] Syntax error: expected %s\n", cur.line, msg);
+        q_fail();
+    }
     next_tok();
 }
 
@@ -676,24 +948,33 @@ static QType emit_call_by_name(const char *ns, int nl, int extra_argc) {
     int fi = fn_find(ns, nl);
     int bi = (fi < 0) ? builtin_find(ns, nl) : -1;
     if (fi < 0 && bi < 0) {
-        fprintf(stderr, "Error: unknown function '%.*s'\n", nl, ns);
-        exit(1);
+        fprintf(stderr, "[line %d] Error: unknown function '%.*s'\n", cur.line, nl, ns);
+        q_fail();
     }
     int argc = extra_argc;
     QType arg0_t = TY_INT;
     if (cur.type == TOK_LPAREN) {
         next_tok();
         if (cur.type != TOK_RPAREN) {
-            arg0_t = parse_expr(); argc++;
-            while (cur.type == TOK_COMMA) { next_tok(); parse_expr(); argc++; }
+            QType at = parse_expr();
+            if (argc == 0) arg0_t = at;
+            argc++;
+            if (bi == BI_MSET && argc == 3 && at == TY_INT) { emit(OP_BUILTIN); emit(BI_STR); emit(1); }
+            while (cur.type == TOK_COMMA) {
+                next_tok();
+                at = parse_expr();
+                argc++;
+                if (bi == BI_MSET && argc == 3 && at == TY_INT) { emit(OP_BUILTIN); emit(BI_STR); emit(1); }
+            }
         }
         expect(TOK_RPAREN, "')'");
     }
     if (bi == BI_STR && argc == 1 && arg0_t == TY_STR) return TY_STR;
     if (fi >= 0) {
         if (argc != fns[fi].pcount) {
-            fprintf(stderr, "Error: function '%s' expects %d arg(s), got %d\n", fns[fi].name, fns[fi].pcount, argc);
-            exit(1);
+            fprintf(stderr, "[line %d] Error: function '%s' expects %d arg(s), got %d\n",
+                    cur.line, fns[fi].name, fns[fi].pcount, argc);
+            q_fail();
         }
         emit(OP_CALL); emit(fi); emit(argc); return fns[fi].ret_type;
     }
@@ -704,6 +985,8 @@ static QType emit_call_by_name(const char *ns, int nl, int extra_argc) {
 static QType parse_primary(void) {
     QType t = TY_INT;
     if (cur.type == TOK_INT) { emit(OP_CONST); emit(cur.val); next_tok(); t = TY_INT; }
+    else if (cur.type == TOK_TRUE) { emit(OP_CONST); emit(1); next_tok(); t = TY_INT; }
+    else if (cur.type == TOK_FALSE) { emit(OP_CONST); emit(0); next_tok(); t = TY_INT; }
     else if (cur.type == TOK_STR) { emit(OP_CONST); emit(cur.val); next_tok(); t = TY_STR; }
     else if (cur.type == TOK_IN) {
         next_tok();
@@ -733,13 +1016,21 @@ static QType parse_primary(void) {
     else if (cur.type == TOK_IDENT) {
         const char *ns = cur.start; int nl = cur.len; next_tok();
         if (cur.type == TOK_LPAREN) t = emit_call_by_name(ns, nl, 0);
-        else { int vid = var_require(ns, nl); emit(OP_LOAD); emit(vid); t = var_types[vid]; }
-    } else { fprintf(stderr, "Syntax error: expected expression\n"); exit(1); }
+        else { int vid = var_require(ns, nl); emit(OP_LOAD); emit(vid); t = scopes[cur_scope].types[vid]; }
+    } else { fprintf(stderr, "[line %d] Syntax error: expected expression\n", cur.line); q_fail(); }
 
     while (cur.type == TOK_LBRACKET) {
-        next_tok(); parse_expr(); expect(TOK_RBRACKET, "']'");
-        emit(OP_ARR_GET);
-        t = (t == TY_ARR_STR) ? TY_STR : TY_INT;
+        next_tok();
+        QType kt = parse_expr();
+        expect(TOK_RBRACKET, "']'");
+        if (t == TY_MAP) {
+            if (kt != TY_STR) { fprintf(stderr, "[line %d] Type error: map key must be a string\n", cur.line); q_fail(); }
+            emit(OP_BUILTIN); emit(BI_MGET); emit(2);
+            t = TY_STR;
+        } else {
+            emit(OP_ARR_GET);
+            t = (t == TY_ARR_STR) ? TY_STR : TY_INT;
+        }
     }
     return t;
 }
@@ -747,7 +1038,7 @@ static QType parse_primary(void) {
 static QType parse_unary(void) {
     if (cur.type == TOK_MINUS) {
         next_tok(); emit(OP_CONST); emit(0);
-        if (parse_unary() != TY_INT) { fprintf(stderr, "Type error: unary '-' requires an integer\n"); exit(1); }
+        if (parse_unary() != TY_INT) { fprintf(stderr, "[line %d] Type error: unary '-' requires an integer\n", cur.line); q_fail(); }
         emit(OP_SUB); return TY_INT;
     }
     if (cur.type == TOK_NOT) { next_tok(); parse_unary(); emit(OP_NOT); return TY_INT; }
@@ -760,8 +1051,8 @@ static QType parse_mul(void) {
         TokenType op = cur.type; next_tok();
         QType rt = parse_unary();
         if (lt != TY_INT || rt != TY_INT) {
-            fprintf(stderr, "Type error: '*', '/', '%%' require integers\n");
-            exit(1);
+            fprintf(stderr, "[line %d] Type error: '*', '/', '%%' require integers\n", cur.line);
+            q_fail();
         }
         emit(op == TOK_STAR ? OP_MUL : (op == TOK_SLASH ? OP_DIV : OP_MOD));
         lt = TY_INT;
@@ -788,8 +1079,8 @@ static QType parse_add(void) {
             emit(op == TOK_PLUS ? OP_ADD : OP_SUB);
             lt = TY_INT;
         } else {
-            fprintf(stderr, "Type error: cannot subtract a string\n");
-            exit(1);
+            fprintf(stderr, "[line %d] Type error: cannot subtract a string\n", cur.line);
+            q_fail();
         }
     }
     return lt;
@@ -813,8 +1104,8 @@ static QType parse_cmp(void) {
             else if (op == TOK_LE) emit(OP_LE);
             else emit(OP_GE);
         } else {
-            fprintf(stderr, "Type error: cannot compare string and integer\n");
-            exit(1);
+            fprintf(stderr, "[line %d] Type error: cannot compare string and integer\n", cur.line);
+            q_fail();
         }
         lt = TY_INT;
     }
@@ -837,6 +1128,7 @@ static void emit_out_typed(QType t, int push_zero) {
     if (t == TY_STR) { emit(OP_BUILTIN); emit(BI_OUTS); emit(1); if (!push_zero) emit(OP_POP); }
     else if (t == TY_ARR_INT) { emit(OP_BUILTIN); emit(BI_OUT_ARRI); emit(1); if (!push_zero) emit(OP_POP); }
     else if (t == TY_ARR_STR) { emit(OP_BUILTIN); emit(BI_OUT_ARRS); emit(1); if (!push_zero) emit(OP_POP); }
+    else if (t == TY_MAP) { emit(OP_BUILTIN); emit(BI_OUT_MAP); emit(1); if (!push_zero) emit(OP_POP); }
     else { emit(OP_OUT); if (push_zero) { emit(OP_CONST); emit(0); } }
 }
 
@@ -851,8 +1143,8 @@ static QType parse_pipe_tail(QType t) {
             const char *ns = cur.start; int nl = cur.len; next_tok();
             t = emit_call_by_name(ns, nl, 1);
         } else {
-            fprintf(stderr, "Syntax error: expected function name or 'out' after '|>'\n");
-            exit(1);
+            fprintf(stderr, "[line %d] Syntax error: expected function name or 'out' after '|>'\n", cur.line);
+            q_fail();
         }
     }
     return t;
@@ -865,20 +1157,76 @@ static QType parse_expr(void) {
 static QType parse_opt_type(void) {
     if (cur.type != TOK_COLON) return TY_INT;
     next_tok();
-    if (cur.type != TOK_IDENT) { fprintf(stderr, "Syntax error: expected type (int, str, arr) after ':'\n"); exit(1); }
+    if (cur.type != TOK_IDENT) {
+        fprintf(stderr, "[line %d] Syntax error: expected type (int, str, arr, map) after ':'\n", cur.line);
+        q_fail();
+    }
     QType t = TY_INT;
     if (cur.len == 3 && !memcmp(cur.start, "str", 3)) t = TY_STR;
     else if (cur.len == 3 && !memcmp(cur.start, "arr", 3)) t = TY_ARR_INT;
+    else if (cur.len == 3 && !memcmp(cur.start, "map", 3)) t = TY_MAP;
     else if (cur.len == 3 && !memcmp(cur.start, "int", 3)) t = TY_INT;
-    else { fprintf(stderr, "Type error: unknown type '%.*s'\n", cur.len, cur.start); exit(1); }
+    else { fprintf(stderr, "[line %d] Type error: unknown type '%.*s'\n", cur.line, cur.len, cur.start); q_fail(); }
     next_tok();
     return t;
+}
+
+static void parse_import(void) {
+    next_tok();
+    if (cur.type != TOK_STR) {
+        fprintf(stderr, "[line %d] Syntax error: expected file path string after 'import'\n", cur.line);
+        q_fail();
+    }
+    const char *raw = q_cstr(cur.val);
+    next_tok();
+    char full[512];
+    if (raw[0] == '/') snprintf(full, sizeof(full), "%s", raw);
+    else snprintf(full, sizeof(full), "%s/%s", cur_dir, raw);
+
+    for (int i = 0; i < imported_count; i++) {
+        if (strcmp(imported_files[i], full) == 0) return;
+    }
+    if (imported_count < 64) {
+        snprintf(imported_files[imported_count++], 512, "%s", full);
+    }
+
+    FILE *f = fopen(full, "rb");
+    if (!f) f = fopen(raw, "rb");
+    if (!f) {
+        fprintf(stderr, "[line %d] Error: cannot import '%s'\n", cur.line, raw);
+        q_fail();
+    }
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    char *buf = malloc((size_t)sz + 1);
+    size_t nr = fread(buf, 1, (size_t)sz, f); buf[nr] = '\0'; fclose(f);
+
+    const char *saved_src = src;
+    Token saved_cur = cur;
+    int saved_line = cur_line;
+    char saved_dir[256];
+    memcpy(saved_dir, cur_dir, sizeof(saved_dir));
+
+    const char *slash = strrchr(full, '/');
+    if (slash) {
+        size_t dl = (size_t)(slash - full);
+        if (dl >= sizeof(cur_dir)) dl = sizeof(cur_dir) - 1;
+        memcpy(cur_dir, full, dl); cur_dir[dl] = '\0';
+    }
+
+    src = buf; cur_line = 1; next_tok();
+    while (cur.type != TOK_EOF) parse_stmt();
+
+    src = saved_src; cur = saved_cur; cur_line = saved_line;
+    memcpy(cur_dir, saved_dir, sizeof(cur_dir));
+    free(buf);
 }
 
 static void parse_stmt(void) {
     skip_nl();
     if (cur.type == TOK_EOF || cur.type == TOK_RBRACE) return;
-    if (cur.type == TOK_OUT) {
+    if (cur.type == TOK_IMPORT) {
+        parse_import();
+    } else if (cur.type == TOK_OUT) {
         next_tok();
         emit_out_typed(parse_expr(), 0);
     } else if (cur.type == TOK_RET) {
@@ -886,6 +1234,21 @@ static void parse_stmt(void) {
         QType t = parse_expr();
         if (cur_fn >= 0) fns[cur_fn].ret_type = t;
         emit(OP_RET);
+    } else if (cur.type == TOK_BREAK) {
+        if (loop_depth <= 0) { fprintf(stderr, "[line %d] Syntax error: 'break' outside loop\n", cur.line); q_fail(); }
+        next_tok();
+        LoopCtx *lc = &loop_stack[loop_depth - 1];
+        emit(OP_JMP);
+        if (lc->bcount < 64) lc->breaks[lc->bcount++] = emit(0);
+        else emit(0);
+    } else if (cur.type == TOK_CONT) {
+        if (loop_depth <= 0) { fprintf(stderr, "[line %d] Syntax error: 'continue' outside loop\n", cur.line); q_fail(); }
+        next_tok();
+        LoopCtx *lc = &loop_stack[loop_depth - 1];
+        emit(OP_JMP);
+        if (lc->cont_target >= 0) emit(lc->cont_target);
+        else if (lc->ccount < 64) lc->conts[lc->ccount++] = emit(0);
+        else emit(0);
     } else if (cur.type == TOK_IF) {
         next_tok(); parse_expr();
         emit(OP_JZ); int jmp_pos = emit(0);
@@ -905,27 +1268,91 @@ static void parse_stmt(void) {
         next_tok(); int start = clen;
         parse_expr();
         emit(OP_JZ); int exit_pos = emit(0);
+        if (loop_depth >= 32) { fprintf(stderr, "[line %d] Error: loop nesting too deep\n", cur.line); q_fail(); }
+        LoopCtx *lc = &loop_stack[loop_depth++];
+        lc->cont_target = start; lc->bcount = 0; lc->ccount = 0;
         parse_block();
+        loop_depth--;
         emit(OP_JMP); emit(start);
         code[exit_pos] = clen;
+        for (int k = 0; k < lc->bcount; k++) code[lc->breaks[k]] = clen;
+    } else if (cur.type == TOK_FOR) {
+        next_tok();
+        if (cur.type != TOK_IDENT) { fprintf(stderr, "[line %d] Syntax error: expected variable name after 'for'\n", cur.line); q_fail(); }
+        const char *vs = cur.start; int vl = cur.len; next_tok();
+        expect(TOK_IN, "'in'");
+        QType at = parse_expr();
+        if (at != TY_ARR_INT && at != TY_ARR_STR) {
+            fprintf(stderr, "[line %d] Type error: 'for ... in' requires an array\n", cur.line);
+            q_fail();
+        }
+        int uid = for_uid++;
+        char aname[32], iname[32];
+        snprintf(aname, sizeof(aname), "__fa%d", uid);
+        snprintf(iname, sizeof(iname), "__fi%d", uid);
+        int aid = var_id(aname, (int)strlen(aname));
+        int iid = var_id(iname, (int)strlen(iname));
+        scopes[cur_scope].types[aid] = at;
+        scopes[cur_scope].types[iid] = TY_INT;
+        emit(OP_STORE); emit(aid);
+        emit(OP_CONST); emit(0);
+        emit(OP_STORE); emit(iid);
+
+        int xid = var_id(vs, vl);
+        scopes[cur_scope].types[xid] = (at == TY_ARR_STR) ? TY_STR : TY_INT;
+
+        int start = clen;
+        emit(OP_LOAD); emit(iid);
+        emit(OP_LOAD); emit(aid);
+        emit(OP_BUILTIN); emit(BI_LEN); emit(1);
+        emit(OP_LT);
+        emit(OP_JZ); int exit_pos = emit(0);
+
+        emit(OP_LOAD); emit(aid);
+        emit(OP_LOAD); emit(iid);
+        emit(OP_ARR_GET);
+        emit(OP_STORE); emit(xid);
+
+        if (loop_depth >= 32) { fprintf(stderr, "[line %d] Error: loop nesting too deep\n", cur.line); q_fail(); }
+        LoopCtx *lc = &loop_stack[loop_depth++];
+        lc->cont_target = -1; lc->bcount = 0; lc->ccount = 0;
+        parse_block();
+        loop_depth--;
+
+        int cont_pos = clen;
+        for (int k = 0; k < lc->ccount; k++) code[lc->conts[k]] = cont_pos;
+        emit(OP_LOAD); emit(iid);
+        emit(OP_CONST); emit(1);
+        emit(OP_ADD);
+        emit(OP_STORE); emit(iid);
+        emit(OP_JMP); emit(start);
+
+        code[exit_pos] = clen;
+        for (int k = 0; k < lc->bcount; k++) code[lc->breaks[k]] = clen;
     } else if (cur.type == TOK_FN) {
         next_tok();
-        if (cur.type != TOK_IDENT) { fprintf(stderr, "Syntax error: expected function name\n"); exit(1); }
+        if (cur.type != TOK_IDENT) { fprintf(stderr, "[line %d] Syntax error: expected function name\n", cur.line); q_fail(); }
+        if (fcount >= MAX_FNS) { fprintf(stderr, "[line %d] Error: too many functions (max %d)\n", cur.line, MAX_FNS); q_fail(); }
         emit(OP_JMP); int skip_pos = emit(0);
         int fi = fcount++;
         Fn *f = &fns[fi];
         int len = cur.len > 31 ? 31 : cur.len;
         memcpy(f->name, cur.start, (size_t)len); f->name[len] = '\0';
         f->addr = clen; f->pcount = 0; f->ret_type = TY_INT;
+
+        int prev_scope = cur_scope;
+        cur_scope = fi + 1;
+        scopes[cur_scope].count = 0;
+
         next_tok(); expect(TOK_LPAREN, "'('");
         if (cur.type != TOK_RPAREN) {
             int p = var_id(cur.start, cur.len); next_tok();
-            var_types[p] = parse_opt_type();
+            scopes[cur_scope].types[p] = parse_opt_type();
             f->params[f->pcount++] = p;
             while (cur.type == TOK_COMMA) {
                 next_tok();
                 p = var_id(cur.start, cur.len); next_tok();
-                var_types[p] = parse_opt_type();
+                scopes[cur_scope].types[p] = parse_opt_type();
                 f->params[f->pcount++] = p;
             }
         }
@@ -933,6 +1360,7 @@ static void parse_stmt(void) {
         int prev_fn = cur_fn; cur_fn = fi;
         parse_block();
         cur_fn = prev_fn;
+        cur_scope = prev_scope;
         emit(OP_CONST); emit(0); emit(OP_RET);
         code[skip_pos] = clen;
     } else if (cur.type == TOK_IDENT) {
@@ -941,20 +1369,30 @@ static void parse_stmt(void) {
             next_tok();
             QType t = parse_expr();
             int vid = var_id(ns, nl);
-            var_types[vid] = t;
+            scopes[cur_scope].types[vid] = t;
             emit(OP_STORE); emit(vid);
         } else if (cur.type == TOK_LBRACKET) {
             int vid = var_require(ns, nl);
+            QType cont_t = scopes[cur_scope].types[vid];
             emit(OP_LOAD); emit(vid);
-            next_tok(); parse_expr(); expect(TOK_RBRACKET, "']'");
+            next_tok();
+            QType kt = parse_expr();
+            expect(TOK_RBRACKET, "']'");
             expect(TOK_EQ, "'='");
             QType vt = parse_expr();
-            if ((var_types[vid] == TY_ARR_INT && vt == TY_STR) ||
-                (var_types[vid] == TY_ARR_STR && vt != TY_STR)) {
-                fprintf(stderr, "Type error: incompatible array element type\n");
-                exit(1);
+            if (cont_t == TY_MAP) {
+                if (kt != TY_STR) { fprintf(stderr, "[line %d] Type error: map key must be a string\n", cur.line); q_fail(); }
+                if (vt == TY_INT) { emit(OP_BUILTIN); emit(BI_STR); emit(1); }
+                emit(OP_BUILTIN); emit(BI_MSET); emit(3);
+                emit(OP_POP);
+            } else {
+                if ((cont_t == TY_ARR_INT && vt == TY_STR) ||
+                    (cont_t == TY_ARR_STR && vt != TY_STR)) {
+                    fprintf(stderr, "[line %d] Type error: incompatible array element type\n", cur.line);
+                    q_fail();
+                }
+                emit(OP_ARR_SET);
             }
-            emit(OP_ARR_SET);
         } else if (cur.type == TOK_LPAREN) {
             QType t = emit_call_by_name(ns, nl, 0);
             parse_pipe_tail(t);
@@ -962,9 +1400,9 @@ static void parse_stmt(void) {
         } else if (cur.type == TOK_PIPE) {
             int vid = var_require(ns, nl);
             emit(OP_LOAD); emit(vid);
-            parse_pipe_tail(var_types[vid]);
+            parse_pipe_tail(scopes[cur_scope].types[vid]);
             emit(OP_POP);
-        } else { fprintf(stderr, "Syntax error: expected '=', '[', '(' or '|>'\n"); exit(1); }
+        } else { fprintf(stderr, "[line %d] Syntax error: expected '=', '[', '(' or '|>'\n", cur.line); q_fail(); }
     } else {
         parse_expr();
         emit(OP_POP);
@@ -980,7 +1418,7 @@ static void parse_block(void) {
 
 /* ===== BYTECODE VM ===== */
 
-static void run_vm(void) {
+static void run_vm_from(int start_ip, int *locals) {
     static const void *dispatch[] = {
         &&L_CONST, &&L_LOAD, &&L_STORE,
         &&L_ADD, &&L_SUB, &&L_MUL, &&L_DIV, &&L_MOD,
@@ -992,36 +1430,36 @@ static void run_vm(void) {
         &&L_OUT, &&L_HALT
     };
     int *stack = malloc(8192 * sizeof(int));
-    int *locals = calloc(1024 * MAX_LOCALS, sizeof(int));
     int sp = 0;
     int *bp = locals;
     int ret_ip[1024], csp = 0;
-    int *ip = code;
+    int *ip = code + start_ip;
 
     #define DISPATCH() goto *dispatch[*ip++]
     DISPATCH();
 
 L_CONST: stack[sp++] = *ip++; DISPATCH();
-L_LOAD:  stack[sp++] = bp[*ip++]; DISPATCH();
+L_LOAD: stack[sp++] = bp[*ip++]; DISPATCH();
 L_STORE: bp[*ip++] = stack[--sp]; DISPATCH();
-L_ADD:   { int b = stack[--sp]; stack[sp - 1] += b; DISPATCH(); }
-L_SUB:   { int b = stack[--sp]; stack[sp - 1] -= b; DISPATCH(); }
-L_MUL:   { int b = stack[--sp]; stack[sp - 1] *= b; DISPATCH(); }
-L_DIV:   { int b = stack[--sp]; stack[sp - 1] = b ? stack[sp - 1] / b : 0; DISPATCH(); }
-L_MOD:   { int b = stack[--sp]; stack[sp - 1] = b ? stack[sp - 1] % b : 0; DISPATCH(); }
-L_EQ:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] == b); DISPATCH(); }
-L_NEQ:   { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] != b); DISPATCH(); }
-L_LT:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] < b); DISPATCH(); }
-L_GT:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] > b); DISPATCH(); }
-L_LE:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] <= b); DISPATCH(); }
-L_GE:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] >= b); DISPATCH(); }
-L_AND:   { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] && b); DISPATCH(); }
-L_OR:    { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] || b); DISPATCH(); }
-L_NOT:   { stack[sp - 1] = !stack[sp - 1]; DISPATCH(); }
-L_JMP:   ip = code + *ip; DISPATCH();
-L_JZ:    { int addr = *ip++; if (!stack[--sp]) ip = code + addr; DISPATCH(); }
+L_ADD: { int b = stack[--sp]; stack[sp - 1] += b; DISPATCH(); }
+L_SUB: { int b = stack[--sp]; stack[sp - 1] -= b; DISPATCH(); }
+L_MUL: { int b = stack[--sp]; stack[sp - 1] *= b; DISPATCH(); }
+L_DIV: { int b = stack[--sp]; stack[sp - 1] = b ? stack[sp - 1] / b : 0; DISPATCH(); }
+L_MOD: { int b = stack[--sp]; stack[sp - 1] = b ? stack[sp - 1] % b : 0; DISPATCH(); }
+L_EQ: { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] == b); DISPATCH(); }
+L_NEQ: { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] != b); DISPATCH(); }
+L_LT: { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] < b); DISPATCH(); }
+L_GT: { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] > b); DISPATCH(); }
+L_LE: { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] <= b); DISPATCH(); }
+L_GE: { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] >= b); DISPATCH(); }
+L_AND: { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] && b); DISPATCH(); }
+L_OR: { int b = stack[--sp]; stack[sp - 1] = (stack[sp - 1] || b); DISPATCH(); }
+L_NOT: { stack[sp - 1] = !stack[sp - 1]; DISPATCH(); }
+L_JMP: ip = code + *ip; DISPATCH();
+L_JZ: { int addr = *ip++; if (!stack[--sp]) ip = code + addr; DISPATCH(); }
 L_CALL: {
     int fi = *ip++, argc = *ip++;
+    if (csp >= 1023) { fprintf(stderr, "Runtime error: stack overflow (max recursion depth 1024)\n"); free(stack); exit(1); }
     Fn *f = &fns[fi];
     ret_ip[csp++] = (int)(ip - code);
     bp += MAX_LOCALS;
@@ -1036,41 +1474,52 @@ L_RET: {
 }
 L_BUILTIN: {
     int bid = *ip++, argc = *ip++;
-    int a = 0, b = 0, c = 0;
+    int a = 0, b = 0, c = 0, d = 0;
+    if (argc >= 4) d = stack[--sp];
     if (argc >= 3) c = stack[--sp];
     if (argc >= 2) b = stack[--sp];
     if (argc >= 1) a = stack[--sp];
-    stack[sp++] = q_builtin(bid, a, b, c);
+    stack[sp++] = q_builtin(bid, a, b, c, d);
     DISPATCH();
 }
 L_ARR_GET: { int idx = stack[--sp], id = stack[--sp]; stack[sp++] = q_arr_get(id, idx); DISPATCH(); }
 L_ARR_SET: { int val = stack[--sp], idx = stack[--sp], id = stack[--sp]; q_arr_set(id, idx, val); DISPATCH(); }
-L_DUP:   { int v = stack[sp - 1]; stack[sp++] = v; DISPATCH(); }
-L_POP:   { sp--; DISPATCH(); }
-L_OUT:   printf("%d\n", stack[--sp]); DISPATCH();
-L_HALT:  free(locals); free(stack); return;
+L_DUP: { int v = stack[sp - 1]; stack[sp++] = v; DISPATCH(); }
+L_POP: { sp--; DISPATCH(); }
+L_OUT: printf("%d\n", stack[--sp]); DISPATCH();
+L_HALT: free(stack); return;
+}
+
+static void run_vm(void) {
+    int *locals = calloc(1024 * MAX_LOCALS, sizeof(int));
+    run_vm_from(0, locals);
+    free(locals);
 }
 
 /* ===== NATIVE ARM64 JIT COMPILER ===== */
 
-static void jit_print(int x) { printf("%d\n", x); }
-
 typedef struct {
     void (*print)(int);
-    int (*builtin)(int, int, int, int);
+    int (*builtin)(int, int, int, int, int);
     int (*arr_get)(int, int);
     void (*arr_set)(int, int, int);
 } JitRT;
 
 #if defined(__aarch64__)
-#define REG_LOCALS 7 /* w22..w28 */
+static void jit_print(int x) { printf("%d\n", x); }
 
-static uint32_t jbuf[131072];
+#define REG_LOCALS 7 /* w22..w28 */
+#define MAX_JBUF 131072
+
+static uint32_t jbuf[MAX_JBUF];
 static int jlen = 0;
 static int bc_to_jit[MAX_CODE + 1];
 static uint8_t is_target[MAX_CODE + 1];
 
-static void je(uint32_t insn) { jbuf[jlen++] = insn; }
+static void je(uint32_t insn) {
+    if (jlen >= MAX_JBUF) { fprintf(stderr, "Error: JIT buffer limit reached\n"); exit(1); }
+    jbuf[jlen++] = insn;
+}
 
 static void emit_stp_x_pre(int t1, int t2, int rn, int imm) {
     je(0xA9800000u | (((uint32_t)(imm / 8) & 0x7Fu) << 15) | ((uint32_t)t2 << 10) | ((uint32_t)rn << 5) | (uint32_t)t1);
@@ -1324,7 +1773,7 @@ static void run_jit(void) {
                 je(0xD65F03C0u); break;
             case OP_BUILTIN: {
                 int bid = code[i++], argc = code[i++];
-                emit_mov_w(1, 0); emit_mov_w(2, 0); emit_mov_w(3, 0);
+                emit_mov_w(1, 0); emit_mov_w(2, 0); emit_mov_w(3, 0); emit_mov_w(4, 0);
                 for (int k = argc; k >= 1; k--) emit_pop_w(k);
                 emit_mov_w(0, (uint32_t)bid);
                 emit_rt_call(8);
@@ -1391,18 +1840,68 @@ done_emit:
 }
 #else
 static void run_jit(void) {
-    fprintf(stderr, "ARM64 JIT is only available on aarch64 — falling back to VM\n");
     run_vm();
 }
 #endif
+
+/* ===== INTERACTIVE REPL ===== */
+
+static int run_repl(void) {
+    printf("Q'otro %s REPL (type 'exit' to quit)\n", QOTRO_VERSION);
+    int *locals = calloc(1024 * MAX_LOCALS, sizeof(int));
+    repl_mode = 1;
+    char line[4096];
+    char acc[16384];
+    int acc_len = 0, depth = 0;
+    while (1) {
+        printf(depth > 0 ? "...   " : "qotro> ");
+        fflush(stdout);
+        if (!fgets(line, sizeof(line), stdin)) break;
+        if (depth == 0 && (strcmp(line, "exit\n") == 0 || strcmp(line, "quit\n") == 0 ||
+                           strcmp(line, "exit") == 0 || strcmp(line, "quit") == 0)) break;
+        int ll = (int)strlen(line);
+        if (acc_len + ll + 2 >= (int)sizeof(acc)) { acc_len = 0; depth = 0; continue; }
+        memcpy(acc + acc_len, line, (size_t)ll);
+        acc_len += ll;
+        acc[acc_len] = '\0';
+        int in_str = 0;
+        for (int i = 0; i < ll; i++) {
+            if (line[i] == '"' && (i == 0 || line[i - 1] != '\\')) in_str = !in_str;
+            if (!in_str) {
+                if (line[i] == '#') break;
+                if (line[i] == '{') depth++;
+                else if (line[i] == '}') depth--;
+            }
+        }
+        if (depth > 0) continue;
+        if (depth < 0) depth = 0;
+        int start_ip = clen;
+        int saved_fcount = fcount;
+        int saved_vcount = scopes[0].count;
+        if (setjmp(repl_jmp) == 0) {
+            src = acc; cur_line = 1; next_tok();
+            while (cur.type != TOK_EOF) parse_stmt();
+            emit(OP_HALT);
+            run_vm_from(start_ip, locals);
+        } else {
+            clen = start_ip;
+            fcount = saved_fcount;
+            scopes[0].count = saved_vcount;
+            cur_scope = 0; cur_fn = -1; loop_depth = 0;
+        }
+        acc_len = 0;
+    }
+    free(locals);
+    return 0;
+}
 
 int main(int argc, char **argv) {
     q_start_ms = raw_time_ms();
     if (argc >= 2 && (!strcmp(argv[1], "--version") || !strcmp(argv[1], "-v"))) {
 #if defined(__aarch64__)
-        printf("Q'otro 0.3.1 (aarch64 JIT)\n");
+        printf("Q'otro %s (aarch64 JIT)\n", QOTRO_VERSION);
 #else
-        printf("Q'otro 0.3.1 (VM)\n");
+        printf("Q'otro %s (VM)\n", QOTRO_VERSION);
 #endif
         return 0;
     }
@@ -1410,23 +1909,37 @@ int main(int argc, char **argv) {
         printf("Updating Q'otro from GitHub...\n");
         return system("curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh");
     }
+    if (argc == 1 || (argc == 2 && !strcmp(argv[1], "--repl"))) {
+        return run_repl();
+    }
     int use_jit = 1;
     const char *path = NULL;
+    int path_idx = -1;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--jit")) use_jit = 1;
-        else if (!strcmp(argv[i], "--vm")) use_jit = 0;
-        else path = argv[i];
+        if (!path && !strcmp(argv[i], "--jit")) use_jit = 1;
+        else if (!path && !strcmp(argv[i], "--vm")) use_jit = 0;
+        else if (!path) { path = argv[i]; path_idx = i; }
     }
     if (!path) {
-        printf("Usage: %s [--vm|--jit] <file.qo> | update | --version\n", argv[0]);
+        printf("Usage: %s [--vm|--jit] <file.qo> [args...] | --repl | update | --version\n", argv[0]);
         return 1;
+    }
+    if (path_idx >= 0 && path_idx + 1 < argc) {
+        g_script_argc = argc - (path_idx + 1);
+        g_script_argv = &argv[path_idx + 1];
+    }
+    const char *slash = strrchr(path, '/');
+    if (slash) {
+        size_t dl = (size_t)(slash - path);
+        if (dl >= sizeof(cur_dir)) dl = sizeof(cur_dir) - 1;
+        memcpy(cur_dir, path, dl); cur_dir[dl] = '\0';
     }
     FILE *f = fopen(path, "rb");
     if (!f) { perror("File not found"); return 1; }
     fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
     char *buf = malloc((size_t)sz + 1);
     size_t nr = fread(buf, 1, (size_t)sz, f); buf[nr] = '\0'; fclose(f);
-    src = buf; next_tok();
+    src = buf; cur_line = 1; next_tok();
     while (cur.type != TOK_EOF) parse_stmt();
     emit(OP_HALT);
     if (use_jit) run_jit();

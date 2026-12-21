@@ -1,6 +1,6 @@
 # Q'otro
 
-A compact standalone programming language written in pure C with a Computed Goto bytecode VM and a native ARM64 JIT compiler, zero external dependencies.
+A compact standalone programming language written in pure C with a Computed Goto bytecode VM and a native ARM64 JIT compiler — zero external libraries and zero Python dependencies.
 
 ## Install & Update
 
@@ -19,10 +19,11 @@ qotro update
 ## Usage
 
 ```sh
-qotro app.qo          # run (ARM64 JIT by default on aarch64)
-qotro --vm app.qo     # run on bytecode VM
-qotro --version       # print version and backend
-qotro-studio          # launch local web playground & reference (http://127.0.0.1:8765)
+qotro app.qo [args...]  # run (ARM64 JIT by default on aarch64)
+qotro --vm app.qo       # run on bytecode VM
+qotro                   # start interactive REPL (or qotro --repl)
+qotro --version         # print version and backend
+qotro-studio            # launch pure Q'otro web IDE (http://127.0.0.1:8765)
 ```
 
 Executable scripts work via shebang:
@@ -34,12 +35,12 @@ out "Hello, Q'otro!"
 
 ## Features
 
-- Variables, arithmetic (`+`, `-`, `*`, `/`, `%`), comparisons (`==`, `!=`, `<`, `>`, `<=`, `>=`), logic (`and`, `or`, `not`)
-- `if` / `else if` / `else`, `loop`, functions `fn` / `return` (recursion, optional typed params `s: str`)
-- Pipeline operator `|>` (`5 |> double |> out`), universal `out`, `in`, auto `"a" + 2` concatenation
-- Dynamic arrays: `[1, 2, 3]`, `arr(n)`, `push(a, v)`, `len(a)`, `a[i]`
-- Strings: `cat`, `str`, `num`, `slen`, `contains`, `replace`, `split`
-- Built-in utilities: `read_file`, `write_file`, `file_exists`, `json_get`, `json_num`, `http_get`, `exec`, `time_ms`, `sleep`, `rand`, `abs`, `min`, `max`, `clamp`, `sqrt`
+- **Core**: per-function local scopes, `if` / `else if` / `else`, `loop`, `for x in arr`, `break` / `continue`, `true` / `false`, `fn` / `return` (recursion, optional typed params `s: str`, `m: map`), modules (`import "lib.qo"`), line-numbered syntax and type errors
+- **Pipelines & I/O**: pipeline operator `|>` (`5 |> double |> out`), universal `out` (ints, strings, arrays, maps), `in`, auto `"a" + 2` concatenation
+- **Arrays & Hash Maps**: `[1, 2, 3]`, `arr(n)`, `push(a, v)`, `len(a)`, `a[i]`, `map()`, `m["k"] = v`, `mget`, `mset`, `mhas`, `mdel`, `mlen`, `mkeys`
+- **Strings**: `cat`, `str`, `num`, `slen`, `contains`, `replace`, `split`
+- **Files, JSON & HTTP**: `read_file`, `write_file`, `file_exists`, `json_get`, `json_num`, `json_esc`, `http_get`, `http_post`, built-in HTTP server (`http_listen`, `http_accept`, `http_method`, `http_path`, `http_body`, `http_send`, `http_send_status`)
+- **System, Math & Memory**: `args`, `env`, `exec`, `mem_mark`, `mem_reset`, `time_ms`, `sleep`, `rand`, `abs`, `min`, `max`, `clamp`, `sqrt`
 
 ## Build & Test
 

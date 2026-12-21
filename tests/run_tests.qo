@@ -50,12 +50,40 @@ p = p + check_ok("json_nested", "j = \"{\\\"u\\\":{\\\"n\\\":\\\"Q\\\",\\\"v\\\"
 p = p + check_ok("file_io", "write_file(\"t_io.txt\", \"ok123\")\nout file_exists(\"t_io.txt\")\nread_file(\"t_io.txt\") |> out\n", "1\nok123")
 p = p + check_ok("math_ops", "out abs(-9)\nout min(4, 2)\nout max(4, 2)\nout clamp(50, 0, 10)\nout sqrt(81)\n", "9\n2\n4\n10\n9")
 
-p = p + check_err("err_str_minus_int", "i = \"arbuz\"\nout i - 2\n", "Type error")
-p = p + check_err("err_str_cmp_int", "out \"a\" == 1\n", "Type error")
-p = p + check_err("err_wrong_argc", "fn add(a, b) { return a + b }\nout add(1)\n", "expects 2 arg")
-p = p + check_err("err_unclosed_str", "s = \"oops\n", "unterminated string")
-p = p + check_err("err_arr_type", "a = [1, 2]\na[0] = \"x\"\n", "Type error")
-p = p + check_err("err_undeclared", "i = str(arbuz)\n", "undefined variable")
+# v0.5.0 feature tests
+p = p + check_ok("bool_literals", "out true\nout false\nout true and not false\n", "1\n0\n1")
+p = p + check_ok("break_continue", "s = 0\ni = 0\nloop i < 10 {\n  i = i + 1\n  if i % 2 == 0 { continue }\n  if i > 7 { break }\n  s = s + i\n}\nout s\n", "16")
+p = p + check_ok("for_int_arr", "s = 0\nfor x in [1, 2, 3, 4, 5] {\n  if x == 3 { continue }\n  s = s + x\n}\nout s\n", "12")
+p = p + check_ok("for_str_arr", "r = \"\"\nfor w in split(\"a,b,c\", \",\") {\n  r = r + w\n}\nout r\n", "abc")
+p = p + check_ok("hash_map", "m = map()\nm[\"lang\"] = \"Q'otro\"\nm[\"ver\"] = 5\nout m[\"lang\"]\nout mget(m, \"ver\")\nout mhas(m, \"lang\")\nout mlen(m)\nout mkeys(m)\nmdel(m, \"ver\")\nout m\n", "Q'otro\n5\n1\n2\n[\"lang\", \"ver\"]\n{\"lang\": \"Q'otro\"}")
+p = p + check_ok("fn_scope_isolation", "fn f1(x: str) { return x + \"!\" }\nfn f2(x) { return x * 3 }\nout f1(\"ok\")\nout f2(7)\n", "ok!\n21")
+p = p + check_ok("mem_arena", "i = 0\nloop i < 500 {\n  mk = mem_mark()\n  s = \"tmp_\" + i\n  mem_reset(mk)\n  i = i + 1\n}\nout \"ok\"\n", "ok")
+p = p + check_ok("env_builtin", "out slen(env(\"PATH\")) > 0\n", "1")
 
-exec("rm -f .test_tmp.qo t_io.txt")
-out "\nTotal: " + p + "/38 passed"
+write_file(".test_mod.qo", "fn triple(n) { return n * 3 }\n")
+p = p + check_ok("import_module", "import \".test_mod.qo\"\nout triple(14)\n", "42")
+
+write_file(".test_args.qo", "a = args()\nout len(a)\nout a[0]\nout a[1]\n")
+ao1 = exec("./qotro --vm .test_args.qo foo bar 2>&1")
+ao2 = exec("./qotro --jit .test_args.qo foo bar 2>&1")
+if ao1 == "2\nfoo\nbar" {
+    out "OK   [cli_args / VM]"
+    p = p + 1
+} else { out "FAIL [cli_args / VM] got: " + ao1 }
+if ao2 == "2\nfoo\nbar" {
+    out "OK   [cli_args / JIT]"
+    p = p + 1
+} else { out "FAIL [cli_args / JIT] got: " + ao2 }
+
+# Error & line-number tests
+p = p + check_err("err_str_minus_int", "i = \"arbuz\"\nout i - 2\n", "[line 2] Type error")
+p = p + check_err("err_str_cmp_int", "out \"a\" == 1\n", "[line 1] Type error")
+p = p + check_err("err_wrong_argc", "fn add(a, b) { return a + b }\nout add(1)\n", "expects 2 arg")
+p = p + check_err("err_unclosed_str", "s = \"oops\n", "[line 1] Syntax error: unterminated string")
+p = p + check_err("err_arr_type", "a = [1, 2]\na[0] = \"x\"\n", "[line 2] Type error")
+p = p + check_err("err_undeclared", "i = str(arbuz)\n", "[line 1] Error: undefined variable")
+p = p + check_err("err_break_outside", "break\n", "[line 1] Syntax error: 'break' outside loop")
+p = p + check_err("err_for_non_arr", "for x in 123 { out x }\n", "[line 1] Type error")
+
+exec("rm -f .test_tmp.qo .test_mod.qo .test_args.qo t_io.txt")
+out "\nTotal: " + p + "/60 passed"
