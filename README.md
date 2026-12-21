@@ -40,6 +40,7 @@ out "Hello, Q'otro!"
 - **Arrays & Hash Maps**: `[1, 2, 3]`, `arr(n)`, `push(a, v)`, `len(a)`, `a[i]`, `map()`, `m["k"] = v`, `mget`, `mset`, `mhas`, `mdel`, `mlen`, `mkeys`
 - **Strings**: `cat`, `str`, `num`, `slen`, `contains`, `replace`, `split`
 - **Files, JSON & HTTP**: `read_file`, `write_file`, `file_exists`, `json_get`, `json_num`, `json_esc`, `http_get`, `http_post`, built-in HTTP server (`http_listen`, `http_accept`, `http_method`, `http_path`, `http_body`, `http_send`, `http_send_status`)
+- **Floats & Mesorithm**: IEEE-754 `float` literals & arrays (`3.14`, `float`, `int`, `fnum`, `json_float`), mesorithm `mes(a, b, t)`, antimesorithm `ames(a, b, x)`, and midpoint operator `a ~> b`
 - **System, Math & Memory**: `args`, `env`, `exec`, `mem_mark`, `mem_reset`, `time_ms`, `sleep`, `rand`, `abs`, `min`, `max`, `clamp`, `sqrt`
 
 ## Build & Test

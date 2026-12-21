@@ -154,6 +154,8 @@ const DOCS = [
   {name:"http_listen / http_send", cat:"Files & Net", sig:"http_listen(port) | http_accept(srv) | http_method | http_path | http_body | http_send | http_send_status", desc:"Built-in zero-dependency POSIX HTTP server (used by Q'otro Studio itself).", ex:"# srv = http_listen(8080)\n# req = http_accept(srv)\n# http_send_status(req, 200, \"text/plain\", \"Hello!\")\nout \"Built-in HTTP server ready\""},
   {name:"json_esc", cat:"Files & Net", sig:"json_esc(s)", desc:"Escapes quotes, backslashes, and control characters for safe JSON serialization.", ex:"out json_esc(\"Line 1\\n\\\"Q'otro\\\"\")"},
   {name:"args / env / mem_mark", cat:"System", sig:"args() | env(name) | mem_mark() | mem_reset(mk)", desc:"CLI arguments, environment variables, and O(1) arena memory reset for long-running servers.", ex:"mk = mem_mark()\nout slen(env(\"PATH\")) > 0\nmem_reset(mk)"},
+  {name:"mes / ames / ~>", cat:"Time & Math", sig:"mes(a, b, t) | ames(a, b, x) | a ~> b", desc:"Mesorithm (mes) finds the value at fraction t from a to b; antimesorithm (ames) finds the fraction t of x between a and b; a ~> b is the exact midpoint.", ex:"out mes(10, 20, 0.3)\nout ames(10, 20, 13)\nout 10 ~> 20\nout mes(200, 400, ames(0, 100, 50))"},
+  {name:"float / int / fnum", cat:"Time & Math", sig:"3.14 | float(x) | int(x) | fnum(s) | json_float(j, key)", desc:"IEEE-754 floating-point numbers, automatic int+float promotion, float arrays, and conversions.", ex:"out 10.0 / 4\nout sqrt(2.25)\nout \"pi = \" + 3.14"},
   {name:"abs / min / max / clamp / sqrt", cat:"Time & Math", sig:"abs(x) | min(a,b) | max(a,b) | clamp(x,lo,hi) | sqrt(x)", desc:"Built-in math utilities with zero imports.", ex:"out abs(-42)\nout min(7, 3)\nout max(7, 3)\nout clamp(150, 0, 100)\nout sqrt(256)"}
 ];
 
@@ -164,6 +166,7 @@ const BUILTINS = new Set([
   "json_get","json_num","json_esc","http_get","http_post","exec",
   "http_listen","http_accept","http_method","http_path","http_body","http_send","http_send_status",
   "map","mset","mget","mhas","mdel","mlen","mkeys","mem_mark","mem_reset","args","env",
+  "mes","ames","float","int","fnum","json_float",
   "time_ms","sleep","rand","abs","min","max","clamp","sqrt"
 ]);
 
@@ -182,7 +185,7 @@ let examplesMap = {};
 
 function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 
-const TOKEN_RE = /(#[^\n]*)|("(?:\\.|[^"\\])*")|(\|>|==|!=|<=|>=|[+\-*/%<>]=?)|(\b\d+\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+const TOKEN_RE = /(#[^\n]*)|("(?:\\.|[^"\\])*")|(\|>|~>|==|!=|<=|>=|[+\-*/%<>]=?)|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
 function highlight(src){
   let out = "", last = 0, m;
   TOKEN_RE.lastIndex = 0;

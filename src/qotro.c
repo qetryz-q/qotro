@@ -16,19 +16,19 @@
 #include <arpa/inet.h>
 #include <setjmp.h>
 
-#define QOTRO_VERSION "0.5.0"
+#define QOTRO_VERSION "0.6.0"
 
 /* ===== LEXER ===== */
 
 typedef enum {
-    TOK_EOF, TOK_NL, TOK_INT, TOK_STR, TOK_IDENT,
+    TOK_EOF, TOK_NL, TOK_INT, TOK_FLOAT, TOK_STR, TOK_IDENT,
     TOK_IF, TOK_ELSE, TOK_LOOP, TOK_FOR, TOK_BREAK, TOK_CONT,
     TOK_FN, TOK_RET, TOK_OUT, TOK_IN, TOK_IMPORT,
     TOK_TRUE, TOK_FALSE,
     TOK_AND, TOK_OR, TOK_NOT,
     TOK_PLUS, TOK_MINUS, TOK_STAR, TOK_SLASH, TOK_MOD,
     TOK_EQ, TOK_EQEQ, TOK_NEQ, TOK_LT, TOK_GT, TOK_LE, TOK_GE,
-    TOK_PIPE,
+    TOK_PIPE, TOK_MES,
     TOK_LPAREN, TOK_RPAREN, TOK_LBRACE, TOK_RBRACE,
     TOK_LBRACKET, TOK_RBRACKET, TOK_COMMA, TOK_COLON
 } TokenType;
@@ -53,6 +53,8 @@ static void q_fail(void) {
 }
 
 static int q_str_new(const char *s, int len);
+static int q_f2bits(float f) { int b; memcpy(&b, &f, 4); return b; }
+static float q_bits2f(int b) { float f; memcpy(&f, &b, 4); return f; }
 
 static void next_tok(void) {
     while (*src == ' ' || *src == '\t' || *src == '\r') src++;
@@ -102,8 +104,17 @@ static void next_tok(void) {
         return;
     }
     if (isdigit((unsigned char)*src)) {
-        cur.type = TOK_INT; cur.val = 0;
-        while (isdigit((unsigned char)*src)) { cur.val = cur.val * 10 + (*src - '0'); src++; }
+        const char *num_start = src;
+        while (isdigit((unsigned char)*src)) src++;
+        if (*src == '.' && isdigit((unsigned char)src[1])) {
+            src++;
+            while (isdigit((unsigned char)*src)) src++;
+            cur.type = TOK_FLOAT;
+            cur.val = q_f2bits(strtof(num_start, NULL));
+        } else {
+            cur.type = TOK_INT;
+            cur.val = (int)strtol(num_start, NULL, 10);
+        }
         return;
     }
     if (isalpha((unsigned char)*src) || *src == '_') {
@@ -148,6 +159,7 @@ static void next_tok(void) {
     else if (c == '=') { if (*src == '=') { src++; cur.type = TOK_EQEQ; } else cur.type = TOK_EQ; }
     else if (c == '!' && *src == '=') { src++; cur.type = TOK_NEQ; }
     else if (c == '|' && *src == '>') { src++; cur.type = TOK_PIPE; }
+    else if (c == '~' && *src == '>') { src++; cur.type = TOK_MES; }
     else {
         if ((unsigned char)c >= 0x80) {
             const char *u = src - 1;
@@ -190,7 +202,10 @@ typedef enum {
     BI_HTTP_SEND_STATUS, BI_HTTP_POST,
     BI_MAP, BI_MSET, BI_MGET, BI_MHAS, BI_MDEL, BI_MLEN, BI_MKEYS, BI_OUT_MAP,
     BI_MEM_MARK, BI_MEM_RESET,
-    BI_ARGS, BI_ENV
+    BI_ARGS, BI_ENV,
+    BI_I2F, BI_F2I, BI_FOP, BI_FNEG, BI_FSTR, BI_FNUM, BI_FOUT, BI_FCAT, BI_OUT_ARRF,
+    BI_FSQRT, BI_FABS, BI_FMIN, BI_FMAX, BI_FCLAMP, BI_JSON_FLOAT,
+    BI_MES, BI_AMES
 } BuiltinId;
 
 /* ===== BUILT-IN RUNTIME (ARRAYS, STRINGS, MAPS, FILES, JSON, HTTP) ===== */
@@ -257,6 +272,32 @@ static int q_isqrt(int n) {
         bit >>= 2;
     }
     return (int)r;
+}
+
+static float q_fsqrt(float x) {
+    if (x <= 0.0f) return 0.0f;
+    float r = x;
+    for (int i = 0; i < 20; i++) r = 0.5f * (r + x / r);
+    return r;
+}
+
+static int q_fop(int a, int b, int c) {
+    int op = c & 0xF, mode = c >> 4;
+    float fa = (mode == 1) ? (float)a : q_bits2f(a);
+    float fb = (mode == 2) ? (float)b : q_bits2f(b);
+    switch (op) {
+        case 0: return q_f2bits(fa + fb);
+        case 1: return q_f2bits(fa - fb);
+        case 2: return q_f2bits(fa * fb);
+        case 3: return q_f2bits(fb == 0.0f ? 0.0f : fa / fb);
+        case 4: return fa == fb ? 1 : 0;
+        case 5: return fa != fb ? 1 : 0;
+        case 6: return fa < fb ? 1 : 0;
+        case 7: return fa > fb ? 1 : 0;
+        case 8: return fa <= fb ? 1 : 0;
+        case 9: return fa >= fb ? 1 : 0;
+        default: return 0;
+    }
 }
 
 #define MAX_STRS 65536
@@ -811,6 +852,36 @@ static int q_builtin(int id, int a, int b, int c, int d) {
             }
             printf("}\n"); return 0;
         }
+        case BI_I2F: return q_f2bits((float)a);
+        case BI_F2I: return (int)q_bits2f(a);
+        case BI_FOP: return q_fop(a, b, c);
+        case BI_FNEG: return q_f2bits(-q_bits2f(a));
+        case BI_FSTR: { char buf[48]; int n = snprintf(buf, sizeof(buf), "%.6g", (double)q_bits2f(a)); return q_str_new(buf, n); }
+        case BI_FNUM: return q_f2bits(strtof(q_cstr(a), NULL));
+        case BI_FOUT: printf("%.6g\n", (double)q_bits2f(a)); return 0;
+        case BI_FCAT: { char buf[48]; int n = snprintf(buf, sizeof(buf), "%.6g", (double)q_bits2f(a)); return q_str_cat(q_str_new(buf, n), b); }
+        case BI_OUT_ARRF: {
+            printf("[");
+            if (a >= 0 && a < q_acount) {
+                for (int k = 0; k < q_arrays[a].len; k++) printf("%s%.6g", k ? ", " : "", (double)q_bits2f(q_arrays[a].data[k]));
+            }
+            printf("]\n"); return 0;
+        }
+        case BI_FSQRT: return q_f2bits(q_fsqrt(q_bits2f(a)));
+        case BI_FABS: { float fa = q_bits2f(a); return q_f2bits(fa < 0.0f ? -fa : fa); }
+        case BI_FMIN: { float fa = q_bits2f(a), fb = q_bits2f(b); return q_f2bits(fa < fb ? fa : fb); }
+        case BI_FMAX: { float fa = q_bits2f(a), fb = q_bits2f(b); return q_f2bits(fa > fb ? fa : fb); }
+        case BI_FCLAMP: { float fa = q_bits2f(a), fb = q_bits2f(b), fc = q_bits2f(c); return q_f2bits(fa < fb ? fb : (fa > fc ? fc : fa)); }
+        case BI_JSON_FLOAT: return q_f2bits(strtof(q_cstr(q_json_get(a, b)), NULL));
+        case BI_MES: {
+            float fa = q_bits2f(a), fb = q_bits2f(b), ft = q_bits2f(c);
+            return q_f2bits(fa + (fb - fa) * ft);
+        }
+        case BI_AMES: {
+            float fa = q_bits2f(a), fb = q_bits2f(b), fx = q_bits2f(c);
+            float denom = fb - fa;
+            return q_f2bits(denom == 0.0f ? 0.0f : (fx - fa) / denom);
+        }
         default: return 0;
     }
 }
@@ -832,7 +903,9 @@ static int builtin_find(const char *s, int len) {
         {"map", BI_MAP}, {"mset", BI_MSET}, {"mget", BI_MGET}, {"mhas", BI_MHAS},
         {"mdel", BI_MDEL}, {"mlen", BI_MLEN}, {"mkeys", BI_MKEYS},
         {"mem_mark", BI_MEM_MARK}, {"mem_reset", BI_MEM_RESET},
-        {"args", BI_ARGS}, {"env", BI_ENV}
+        {"args", BI_ARGS}, {"env", BI_ENV},
+        {"float", BI_I2F}, {"int", BI_F2I}, {"fnum", BI_FNUM}, {"json_float", BI_JSON_FLOAT},
+        {"mes", BI_MES}, {"ames", BI_AMES}
     };
     for (size_t i = 0; i < sizeof(tbl)/sizeof(tbl[0]); i++) {
         if ((int)strlen(tbl[i].name) == len && !memcmp(tbl[i].name, s, (size_t)len))
@@ -847,7 +920,7 @@ static int builtin_find(const char *s, int len) {
 #define MAX_LOCALS 128
 #define MAX_FNS 128
 
-typedef enum { TY_INT = 0, TY_STR = 1, TY_ARR_INT = 2, TY_ARR_STR = 3, TY_MAP = 4 } QType;
+typedef enum { TY_INT = 0, TY_STR = 1, TY_ARR_INT = 2, TY_ARR_STR = 3, TY_MAP = 4, TY_FLOAT = 5, TY_ARR_FLOAT = 6 } QType;
 static int code[MAX_CODE], clen = 0;
 
 typedef struct {
@@ -884,6 +957,9 @@ static QType builtin_ret_type(int bid) {
     if (bid == BI_SPLIT || bid == BI_MKEYS || bid == BI_ARGS) return TY_ARR_STR;
     if (bid == BI_ARR) return TY_ARR_INT;
     if (bid == BI_MAP) return TY_MAP;
+    if (bid == BI_I2F || bid == BI_FNUM || bid == BI_JSON_FLOAT ||
+        bid == BI_FSQRT || bid == BI_FABS || bid == BI_FMIN || bid == BI_FMAX || bid == BI_FCLAMP ||
+        bid == BI_MES || bid == BI_AMES) return TY_FLOAT;
     return TY_INT;
 }
 
@@ -952,24 +1028,49 @@ static QType emit_call_by_name(const char *ns, int nl, int extra_argc) {
         q_fail();
     }
     int argc = extra_argc;
-    QType arg0_t = TY_INT;
+    QType arg_t[8];
+    for (int k = 0; k < 8; k++) arg_t[k] = TY_INT;
     if (cur.type == TOK_LPAREN) {
         next_tok();
         if (cur.type != TOK_RPAREN) {
-            QType at = parse_expr();
-            if (argc == 0) arg0_t = at;
-            argc++;
-            if (bi == BI_MSET && argc == 3 && at == TY_INT) { emit(OP_BUILTIN); emit(BI_STR); emit(1); }
-            while (cur.type == TOK_COMMA) {
-                next_tok();
-                at = parse_expr();
+            for (;;) {
+                QType at = parse_expr();
+                if (argc < 8) arg_t[argc] = at;
                 argc++;
                 if (bi == BI_MSET && argc == 3 && at == TY_INT) { emit(OP_BUILTIN); emit(BI_STR); emit(1); }
+                else if (bi == BI_MSET && argc == 3 && at == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FSTR); emit(1); }
+                else if ((bi == BI_MES || bi == BI_AMES) && at == TY_INT) { emit(OP_BUILTIN); emit(BI_I2F); emit(1); }
+                if (cur.type == TOK_COMMA) { next_tok(); continue; }
+                break;
             }
         }
         expect(TOK_RPAREN, "')'");
     }
-    if (bi == BI_STR && argc == 1 && arg0_t == TY_STR) return TY_STR;
+    if (bi == BI_STR && argc == 1) {
+        if (arg_t[0] == TY_STR) return TY_STR;
+        if (arg_t[0] == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FSTR); emit(1); return TY_STR; }
+    }
+    if (bi == BI_I2F && argc == 1) {
+        if (arg_t[0] == TY_FLOAT) return TY_FLOAT;
+        if (arg_t[0] == TY_STR) { emit(OP_BUILTIN); emit(BI_FNUM); emit(1); return TY_FLOAT; }
+    }
+    if (bi == BI_F2I && argc == 1) {
+        if (arg_t[0] == TY_INT) return TY_INT;
+        if (arg_t[0] == TY_STR) { emit(OP_BUILTIN); emit(BI_NUM); emit(1); return TY_INT; }
+    }
+    if (bi == BI_ABS && argc == 1 && arg_t[0] == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FABS); emit(1); return TY_FLOAT; }
+    if (bi == BI_SQRT && argc == 1 && arg_t[0] == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FSQRT); emit(1); return TY_FLOAT; }
+    if (bi == BI_MIN && argc == 2 && (arg_t[0] == TY_FLOAT || arg_t[1] == TY_FLOAT)) {
+        if (arg_t[1] == TY_INT) { emit(OP_BUILTIN); emit(BI_I2F); emit(1); }
+        if (arg_t[0] == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FMIN); emit(2); return TY_FLOAT; }
+    }
+    if (bi == BI_MAX && argc == 2 && (arg_t[0] == TY_FLOAT || arg_t[1] == TY_FLOAT)) {
+        if (arg_t[1] == TY_INT) { emit(OP_BUILTIN); emit(BI_I2F); emit(1); }
+        if (arg_t[0] == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FMAX); emit(2); return TY_FLOAT; }
+    }
+    if (bi == BI_CLAMP && argc == 3 && arg_t[0] == TY_FLOAT && arg_t[1] == TY_FLOAT && arg_t[2] == TY_FLOAT) {
+        emit(OP_BUILTIN); emit(BI_FCLAMP); emit(3); return TY_FLOAT;
+    }
     if (fi >= 0) {
         if (argc != fns[fi].pcount) {
             fprintf(stderr, "[line %d] Error: function '%s' expects %d arg(s), got %d\n",
@@ -985,6 +1086,7 @@ static QType emit_call_by_name(const char *ns, int nl, int extra_argc) {
 static QType parse_primary(void) {
     QType t = TY_INT;
     if (cur.type == TOK_INT) { emit(OP_CONST); emit(cur.val); next_tok(); t = TY_INT; }
+    else if (cur.type == TOK_FLOAT) { emit(OP_CONST); emit(cur.val); next_tok(); t = TY_FLOAT; }
     else if (cur.type == TOK_TRUE) { emit(OP_CONST); emit(1); next_tok(); t = TY_INT; }
     else if (cur.type == TOK_FALSE) { emit(OP_CONST); emit(0); next_tok(); t = TY_INT; }
     else if (cur.type == TOK_STR) { emit(OP_CONST); emit(cur.val); next_tok(); t = TY_STR; }
@@ -1004,6 +1106,7 @@ static QType parse_primary(void) {
                 emit(OP_DUP);
                 QType et = parse_expr();
                 if (et == TY_STR) t = TY_ARR_STR;
+                else if (et == TY_FLOAT) t = TY_ARR_FLOAT;
                 emit(OP_BUILTIN); emit(BI_PUSH); emit(2);
                 emit(OP_POP);
                 if (cur.type == TOK_COMMA) { next_tok(); continue; }
@@ -1029,7 +1132,7 @@ static QType parse_primary(void) {
             t = TY_STR;
         } else {
             emit(OP_ARR_GET);
-            t = (t == TY_ARR_STR) ? TY_STR : TY_INT;
+            t = (t == TY_ARR_STR) ? TY_STR : (t == TY_ARR_FLOAT ? TY_FLOAT : TY_INT);
         }
     }
     return t;
@@ -1037,9 +1140,11 @@ static QType parse_primary(void) {
 
 static QType parse_unary(void) {
     if (cur.type == TOK_MINUS) {
-        next_tok(); emit(OP_CONST); emit(0);
-        if (parse_unary() != TY_INT) { fprintf(stderr, "[line %d] Type error: unary '-' requires an integer\n", cur.line); q_fail(); }
-        emit(OP_SUB); return TY_INT;
+        next_tok();
+        QType ut = parse_unary();
+        if (ut == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FNEG); emit(1); return TY_FLOAT; }
+        if (ut != TY_INT) { fprintf(stderr, "[line %d] Type error: unary '-' requires a number\n", cur.line); q_fail(); }
+        emit(OP_CONST); emit(-1); emit(OP_MUL); return TY_INT;
     }
     if (cur.type == TOK_NOT) { next_tok(); parse_unary(); emit(OP_NOT); return TY_INT; }
     return parse_primary();
@@ -1050,12 +1155,20 @@ static QType parse_mul(void) {
     while (cur.type == TOK_STAR || cur.type == TOK_SLASH || cur.type == TOK_MOD) {
         TokenType op = cur.type; next_tok();
         QType rt = parse_unary();
-        if (lt != TY_INT || rt != TY_INT) {
-            fprintf(stderr, "[line %d] Type error: '*', '/', '%%' require integers\n", cur.line);
+        if (op != TOK_MOD && (lt == TY_FLOAT || rt == TY_FLOAT) &&
+            (lt == TY_FLOAT || lt == TY_INT) && (rt == TY_FLOAT || rt == TY_INT)) {
+            int mode = (lt == TY_INT) ? 1 : (rt == TY_INT ? 2 : 0);
+            int fop = (op == TOK_STAR) ? 2 : 3;
+            emit(OP_CONST); emit((mode << 4) | fop);
+            emit(OP_BUILTIN); emit(BI_FOP); emit(3);
+            lt = TY_FLOAT;
+        } else if (lt == TY_INT && rt == TY_INT) {
+            emit(op == TOK_STAR ? OP_MUL : (op == TOK_SLASH ? OP_DIV : OP_MOD));
+            lt = TY_INT;
+        } else {
+            fprintf(stderr, "[line %d] Type error: '*', '/', '%%' require numbers\n", cur.line);
             q_fail();
         }
-        emit(op == TOK_STAR ? OP_MUL : (op == TOK_SLASH ? OP_DIV : OP_MOD));
-        lt = TY_INT;
     }
     return lt;
 }
@@ -1075,6 +1188,20 @@ static QType parse_add(void) {
         } else if (op == TOK_PLUS && lt == TY_INT && rt == TY_STR) {
             emit(OP_BUILTIN); emit(BI_INT_CAT); emit(2);
             lt = TY_STR;
+        } else if (op == TOK_PLUS && lt == TY_STR && rt == TY_FLOAT) {
+            emit(OP_BUILTIN); emit(BI_FSTR); emit(1);
+            emit(OP_BUILTIN); emit(BI_CAT); emit(2);
+            lt = TY_STR;
+        } else if (op == TOK_PLUS && lt == TY_FLOAT && rt == TY_STR) {
+            emit(OP_BUILTIN); emit(BI_FCAT); emit(2);
+            lt = TY_STR;
+        } else if ((lt == TY_FLOAT || rt == TY_FLOAT) &&
+                   (lt == TY_FLOAT || lt == TY_INT) && (rt == TY_FLOAT || rt == TY_INT)) {
+            int mode = (lt == TY_INT) ? 1 : (rt == TY_INT ? 2 : 0);
+            int fop = (op == TOK_PLUS) ? 0 : 1;
+            emit(OP_CONST); emit((mode << 4) | fop);
+            emit(OP_BUILTIN); emit(BI_FOP); emit(3);
+            lt = TY_FLOAT;
         } else if (lt == TY_INT && rt == TY_INT) {
             emit(op == TOK_PLUS ? OP_ADD : OP_SUB);
             lt = TY_INT;
@@ -1086,16 +1213,46 @@ static QType parse_add(void) {
     return lt;
 }
 
-static QType parse_cmp(void) {
+static QType parse_mes(void) {
     QType lt = parse_add();
+    while (cur.type == TOK_MES) {
+        next_tok();
+        if (lt != TY_INT && lt != TY_FLOAT) {
+            fprintf(stderr, "[line %d] Type error: '~>' requires numbers\n", cur.line);
+            q_fail();
+        }
+        if (lt == TY_INT) { emit(OP_BUILTIN); emit(BI_I2F); emit(1); }
+        QType rt = parse_add();
+        if (rt != TY_INT && rt != TY_FLOAT) {
+            fprintf(stderr, "[line %d] Type error: '~>' requires numbers\n", cur.line);
+            q_fail();
+        }
+        if (rt == TY_INT) { emit(OP_BUILTIN); emit(BI_I2F); emit(1); }
+        emit(OP_CONST); emit(q_f2bits(0.5f));
+        emit(OP_BUILTIN); emit(BI_MES); emit(3);
+        lt = TY_FLOAT;
+    }
+    return lt;
+}
+
+static QType parse_cmp(void) {
+    QType lt = parse_mes();
     while (cur.type == TOK_EQEQ || cur.type == TOK_NEQ ||
            cur.type == TOK_LT || cur.type == TOK_GT ||
            cur.type == TOK_LE || cur.type == TOK_GE) {
         TokenType op = cur.type; next_tok();
-        QType rt = parse_add();
+        QType rt = parse_mes();
         if (lt == TY_STR && rt == TY_STR && (op == TOK_EQEQ || op == TOK_NEQ)) {
             emit(OP_BUILTIN); emit(BI_STREQ); emit(2);
             if (op == TOK_NEQ) emit(OP_NOT);
+        } else if ((lt == TY_FLOAT || rt == TY_FLOAT) &&
+                   (lt == TY_FLOAT || lt == TY_INT) && (rt == TY_FLOAT || rt == TY_INT)) {
+            int mode = (lt == TY_INT) ? 1 : (rt == TY_INT ? 2 : 0);
+            int fop = (op == TOK_EQEQ) ? 4 : (op == TOK_NEQ) ? 5 :
+                      (op == TOK_LT) ? 6 : (op == TOK_GT) ? 7 :
+                      (op == TOK_LE) ? 8 : 9;
+            emit(OP_CONST); emit((mode << 4) | fop);
+            emit(OP_BUILTIN); emit(BI_FOP); emit(3);
         } else if (lt == TY_INT && rt == TY_INT) {
             if (op == TOK_EQEQ) emit(OP_EQ);
             else if (op == TOK_NEQ) emit(OP_NEQ);
@@ -1129,6 +1286,8 @@ static void emit_out_typed(QType t, int push_zero) {
     else if (t == TY_ARR_INT) { emit(OP_BUILTIN); emit(BI_OUT_ARRI); emit(1); if (!push_zero) emit(OP_POP); }
     else if (t == TY_ARR_STR) { emit(OP_BUILTIN); emit(BI_OUT_ARRS); emit(1); if (!push_zero) emit(OP_POP); }
     else if (t == TY_MAP) { emit(OP_BUILTIN); emit(BI_OUT_MAP); emit(1); if (!push_zero) emit(OP_POP); }
+    else if (t == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FOUT); emit(1); if (!push_zero) emit(OP_POP); }
+    else if (t == TY_ARR_FLOAT) { emit(OP_BUILTIN); emit(BI_OUT_ARRF); emit(1); if (!push_zero) emit(OP_POP); }
     else { emit(OP_OUT); if (push_zero) { emit(OP_CONST); emit(0); } }
 }
 
@@ -1165,6 +1324,7 @@ static QType parse_opt_type(void) {
     if (cur.len == 3 && !memcmp(cur.start, "str", 3)) t = TY_STR;
     else if (cur.len == 3 && !memcmp(cur.start, "arr", 3)) t = TY_ARR_INT;
     else if (cur.len == 3 && !memcmp(cur.start, "map", 3)) t = TY_MAP;
+    else if (cur.len == 5 && !memcmp(cur.start, "float", 5)) t = TY_FLOAT;
     else if (cur.len == 3 && !memcmp(cur.start, "int", 3)) t = TY_INT;
     else { fprintf(stderr, "[line %d] Type error: unknown type '%.*s'\n", cur.line, cur.len, cur.start); q_fail(); }
     next_tok();
@@ -1282,7 +1442,7 @@ static void parse_stmt(void) {
         const char *vs = cur.start; int vl = cur.len; next_tok();
         expect(TOK_IN, "'in'");
         QType at = parse_expr();
-        if (at != TY_ARR_INT && at != TY_ARR_STR) {
+        if (at != TY_ARR_INT && at != TY_ARR_STR && at != TY_ARR_FLOAT) {
             fprintf(stderr, "[line %d] Type error: 'for ... in' requires an array\n", cur.line);
             q_fail();
         }
@@ -1299,7 +1459,7 @@ static void parse_stmt(void) {
         emit(OP_STORE); emit(iid);
 
         int xid = var_id(vs, vl);
-        scopes[cur_scope].types[xid] = (at == TY_ARR_STR) ? TY_STR : TY_INT;
+        scopes[cur_scope].types[xid] = (at == TY_ARR_STR) ? TY_STR : (at == TY_ARR_FLOAT ? TY_FLOAT : TY_INT);
 
         int start = clen;
         emit(OP_LOAD); emit(iid);
@@ -1383,6 +1543,7 @@ static void parse_stmt(void) {
             if (cont_t == TY_MAP) {
                 if (kt != TY_STR) { fprintf(stderr, "[line %d] Type error: map key must be a string\n", cur.line); q_fail(); }
                 if (vt == TY_INT) { emit(OP_BUILTIN); emit(BI_STR); emit(1); }
+                else if (vt == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FSTR); emit(1); }
                 emit(OP_BUILTIN); emit(BI_MSET); emit(3);
                 emit(OP_POP);
             } else {
