@@ -1,0 +1,100 @@
+;; Q'otro Standard Library — Collections Module (pure Q'otro v1.1)
+
+q'(xs) <pure> {
+    out := []
+    i := len(xs) - 1
+    @ i >= 0 {
+        push(out, xs[i])
+        i -= 1
+    }
+    ^ out
+} => reverse
+
+q'(xs) <pure> {
+    out := []
+    @ x <- xs {
+        ? !contains(out, x) { push(out, x) }
+    }
+    ^ out
+} => unique
+
+q'(xs) <pure> {
+    out := []
+    @ item <- xs {
+        ? typeof(item) == "arr" {
+            @ sub <- item { push(out, sub) }
+        } ! {
+            push(out, item)
+        }
+    }
+    ^ out
+} => flatten
+
+q'(xs, size: int) <pure> {
+    | size <= 0 => []
+    | _ => {
+        out := []
+        n := len(xs)
+        i := 0
+        @ i < n {
+            push(out, slice(xs, i, min(i + size, n)))
+            i += size
+        }
+        ^ out
+    }
+} => chunk
+
+q'(xs, n: int) <pure> => slice(xs, 0, max(0, n)) => take
+q'(xs, n: int) <pure> => slice(xs, max(0, n), len(xs)) => drop
+
+q'(xs, key_fn) {
+    res := {}
+    @ x <- xs {
+        k := str(key_fn(x))
+        cur := mget(res, k, 0)
+        mset(res, k, cur + 1)
+    }
+    ^ res
+} => count_by
+
+q'(xs, key_fn) {
+    res := {}
+    @ x <- xs {
+        k := str(key_fn(x))
+        ? !mhas(res, k) { mset(res, k, []) }
+        bucket := mget(res, k)
+        push(bucket, x)
+    }
+    ^ res
+} => group_by
+
+q'(start: int, stop_val: int, step: int = 1) <pure> {
+    out := []
+    ? step > 0 {
+        i := start
+        @ i < stop_val { push(out, i); i += step }
+    } ?! step < 0 {
+        i := start
+        @ i > stop_val { push(out, i); i += step }
+    }
+    ^ out
+} => range_step
+
+q'(a, b) <pure> {
+    res := {}
+    @ (k, v) <- a { mset(res, k, v) }
+    @ (k, v) <- b { mset(res, k, v) }
+    ^ res
+} => merge_maps
+
+q'(m) <pure> {
+    out := []
+    @ (k, v) <- m { push(out, (k, v)) }
+    ^ out
+} => entries
+
+q'(pairs) <pure> {
+    res := {}
+    @ p <- pairs { mset(res, str(p[0]), p[1]) }
+    ^ res
+} => from_entries

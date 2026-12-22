@@ -238,8 +238,7 @@ static QObjStr *q_build_memo_key(QVM *vm, int argc, QVal *args) {
     return r;
 }
 
-/* Frame argc array shared cleanly between VM and JIT */
-static int q_cur_frame_argc[Q_MAX_FRAMES];
+/* Frame argc stored inside vm->frame_argc[fid] for thread safety */
 
 static QVal q_vm_exec_frame(QVM *vm, QObjClosure *cl, QVal *base);
 
@@ -315,7 +314,7 @@ static QVal q_call_closure(QVM *vm, QObjClosure *cl, int argc, QVal *args) {
         vm->frames[fid].ip = p->code;
         vm->frames[fid].locals = base;
         vm->frames[fid].is_jit = 0;
-        q_cur_frame_argc[fid] = argc;
+        vm->frame_argc[fid] = argc;
         if (is_pure) vm->pure_depth++;
 
         QVal out = Q_NIL;
@@ -786,7 +785,7 @@ static void q_exec_complex_op(QVM *vm, QObjClosure *cl, int op, int32_t a1, int3
             break;
         }
         case QOP_CHECK_DEFAULT: {
-            int provided = q_cur_frame_argc[fid];
+            int provided = vm->frame_argc[fid];
             *vm->sp++ = Q_BOOL(provided > a1);
             break;
         }
@@ -925,7 +924,7 @@ L_MATCH_CHECK_TUPLE: q_exec_complex_op(vm, cl, QOP_MATCH_CHECK_TUPLE, *ip++, 0, 
 L_MATCH_RANGE: q_exec_complex_op(vm, cl, QOP_MATCH_RANGE, 0, 0, 0, 0); DISPATCH();
 L_CHECK_DEFAULT: {
     int32_t param = *ip++, jmp = *ip++;
-    if (q_cur_frame_argc[fid] > param) ip = code + jmp;
+    if (vm->frame_argc[fid] > param) ip = code + jmp;
     DISPATCH();
 }
 L_SAFEPOINT: q_gc_safepoint(vm); DISPATCH();
@@ -1000,6 +999,7 @@ static void q_vm_init(QVM *vm) {
     vm->rt.set_loc = q_jit_set_loc;
 
     q_register_builtins(vm);
+    q_register_thread_builtins(vm);
 }
 
 static void q_vm_free(QVM *vm) {

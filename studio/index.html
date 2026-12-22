@@ -145,7 +145,10 @@ const DOCS = [
   {name:"json_parse / json_stringify", cat:"Files & Net", sig:"json_parse(s) | json_stringify(v) | json_get(s, \"a.b\")", desc:"Full recursive JSON parser and serializer converting between JSON and nested maps/arrays.", ex:"obj := json_parse(\"{\\\"lang\\\":\\\"Q'otro\\\",\\\"ver\\\":1}\")\n~>> obj.lang\n~>> <json: true> obj"},
   {name:"Pure-C HTTP & Server", cat:"Files & Net", sig:"http_get(url) | http_post(url, body) | http_req(m, u, b, h) | http_listen(port)", desc:"Zero-curl C socket HTTP/1.1 client and built-in HTTP server with chunked transfer and redirect support.", ex:"~>> \"HTTP client & server active (zero curl)\""},
   {name:"mes / ames / ~>", cat:"Time & Math", sig:"mes(a, b, t) | ames(a, b, x) | a ~> b", desc:"Mesorithm interpolation, antimesorithm remapping, midpoint operator, and 64-bit pure-C math (sin, cos, tan, atan2, pow, exp, log, sqrt).", ex:"~>> (10 ~> 20, mes(10, 20, 0.3), ames(10, 20, 13))"},
-  {name:"Files, KV DB, 2D GFX, GC", cat:"System", sig:"read_file | kv_open | win_open | spawn | gc_stats() | link \"mod.qo\"", desc:"Persistent QKV1 DB, Win32 2D framebuffer, async threads, mark-and-sweep GC, and multi-file QVFS bundling.", ex:"~>> gc_stats()"}
+  {name:"Files, KV DB, 2D GFX, GC", cat:"System", sig:"read_file | kv_open | win_open | spawn | gc_stats() | link \"mod.qo\"", desc:"Persistent QKV1 DB, Win32 2D framebuffer, async threads, mark-and-sweep GC, and multi-file QVFS bundling.", ex:"~>> gc_stats()"},
+  {name:"Threads & Channels", cat:"Concurrency", sig:"go(fn, ...) | await(t) | chan() | send(ch, v) | recv(ch) | try_recv(ch) | close_chan(ch)", desc:"True parallel OS threads running isolated Q'otro VMs/ARM64 JIT with lock-safe FIFO channels.", ex:"ch := chan()\nt := go(q'(c, x) { send(c, x * x) }, ch, 12)\nawait(t)\n~>> recv(ch)"},
+  {name:"Standard Library std/", cat:"Stdlib", sig:"link \"std/math.qo\" | \"std/collections.qo\" | \"std/crypto.qo\" | \"std/test.qo\"", desc:"Pure-Q'otro modules auto-resolved and bundled into QVFS standalone binaries.", ex:"link \"std/math.qo\"\n~>> (gcd(48, 18), is_prime(97), factorial(10))"},
+  {name:"Static Type Checker & LSP", cat:"Tooling", sig:"qotro check file.qo  |  qotro lsp", desc:"Compile-time static type checker with carets and a built-in JSON-RPC 2.0 Language Server Protocol engine for VS Code / editors.", ex:"~>> \"Run: qotro check app.qo  or  qotro lsp\""}
 ];
 
 const KEYWORDS = new Set(["form","guard","trap","fault","link","stop","skip","true","false","nil","memo","pure","trace","once","retry","state"]);
@@ -159,7 +162,9 @@ const BUILTINS = new Set([
   "kv_open","kv_set","kv_get","kv_has","kv_del","kv_keys",
   "rgb","win_open","win_poll","win_clear","win_color","win_pixel","win_rect","win_circle","win_line","win_text","win_present","win_save",
   "key_down","mouse_x","mouse_y","mouse_down","app_window",
-  "exec","spawn","task_done","task_wait","args","env","time_ms","sleep","gc_collect","gc_stats"
+  "exec","spawn","task_done","task_wait","go","await","chan","send","recv","try_recv","close_chan",
+  "bit_and","bit_or","bit_xor","bit_not","bit_shl","bit_shr","ord","chr","str_bytes","bytes_str",
+  "args","env","time_ms","sleep","gc_collect","gc_stats"
 ]);
 
 const codeEl = document.getElementById("code");

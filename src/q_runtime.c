@@ -744,6 +744,120 @@ static int q_https_exchange(const QParsedUrl *u, const char *req, size_t req_len
 }
 #endif
 
+#ifdef _WIN32
+/* Dynamic WinHTTP loader for zero-dependency native HTTPS on Windows */
+typedef void *QHINTERNET;
+typedef unsigned short QINTERNET_PORT;
+typedef QHINTERNET (WINAPI *q_wh_open_fn)(const wchar_t *, DWORD, const wchar_t *, const wchar_t *, DWORD);
+typedef QHINTERNET (WINAPI *q_wh_conn_fn)(QHINTERNET, const wchar_t *, QINTERNET_PORT, DWORD);
+typedef QHINTERNET (WINAPI *q_wh_oreq_fn)(QHINTERNET, const wchar_t *, const wchar_t *, const wchar_t *, const wchar_t *, const wchar_t **, DWORD);
+typedef BOOL (WINAPI *q_wh_ahdr_fn)(QHINTERNET, const wchar_t *, DWORD, DWORD);
+typedef BOOL (WINAPI *q_wh_send_fn)(QHINTERNET, const wchar_t *, DWORD, void *, DWORD, DWORD, DWORD_PTR);
+typedef BOOL (WINAPI *q_wh_recv_fn)(QHINTERNET, void *);
+typedef BOOL (WINAPI *q_wh_qhdr_fn)(QHINTERNET, DWORD, const wchar_t *, void *, DWORD *, DWORD *);
+typedef BOOL (WINAPI *q_wh_qava_fn)(QHINTERNET, DWORD *);
+typedef BOOL (WINAPI *q_wh_read_fn)(QHINTERNET, void *, DWORD, DWORD *);
+typedef BOOL (WINAPI *q_wh_clos_fn)(QHINTERNET);
+
+static wchar_t *q_utf8_to_wide(const char *s) {
+    if (!s) s = "";
+    int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
+    if (n <= 0) return NULL;
+    wchar_t *w = (wchar_t *)malloc((size_t)n * sizeof(wchar_t));
+    if (!w) return NULL;
+    MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
+    return w;
+}
+
+static int q_winhttp_do(QVM *vm, const char *method, const QParsedUrl *u,
+                        const char *body, size_t blen, QObjMap *headers,
+                        int *out_status, char **out_body, size_t *out_blen) {
+    static HMODULE hwh = NULL;
+    static int tried = 0;
+    static q_wh_open_fn f_open = NULL;
+    static q_wh_conn_fn f_conn = NULL;
+    static q_wh_oreq_fn f_oreq = NULL;
+    static q_wh_ahdr_fn f_ahdr = NULL;
+    static q_wh_send_fn f_send = NULL;
+    static q_wh_recv_fn f_recv = NULL;
+    static q_wh_qhdr_fn f_qhdr = NULL;
+    static q_wh_qava_fn f_qava = NULL;
+    static q_wh_read_fn f_read = NULL;
+    static q_wh_clos_fn f_clos = NULL;
+    if (!tried) {
+        tried = 1;
+        hwh = LoadLibraryA("winhttp.dll");
+        if (hwh) {
+            f_open = (q_wh_open_fn)GetProcAddress(hwh, "WinHttpOpen");
+            f_conn = (q_wh_conn_fn)GetProcAddress(hwh, "WinHttpConnect");
+            f_oreq = (q_wh_oreq_fn)GetProcAddress(hwh, "WinHttpOpenRequest");
+            f_ahdr = (q_wh_ahdr_fn)GetProcAddress(hwh, "WinHttpAddRequestHeaders");
+            f_send = (q_wh_send_fn)GetProcAddress(hwh, "WinHttpSendRequest");
+            f_recv = (q_wh_recv_fn)GetProcAddress(hwh, "WinHttpReceiveResponse");
+            f_qhdr = (q_wh_qhdr_fn)GetProcAddress(hwh, "WinHttpQueryHeaders");
+            f_qava = (q_wh_qava_fn)GetProcAddress(hwh, "WinHttpQueryDataAvailable");
+            f_read = (q_wh_read_fn)GetProcAddress(hwh, "WinHttpReadData");
+            f_clos = (q_wh_clos_fn)GetProcAddress(hwh, "WinHttpCloseHandle");
+        }
+    }
+    if (!hwh || !f_open || !f_conn || !f_oreq || !f_send || !f_recv || !f_qhdr || !f_qava || !f_read || !f_clos)
+        return 0;
+
+    wchar_t *whost = q_utf8_to_wide(u->host);
+    wchar_t *wpath = q_utf8_to_wide(u->path);
+    wchar_t *wmeth = q_utf8_to_wide(method);
+    QINTERNET_PORT port = (QINTERNET_PORT)atoi(u->port);
+    if (!port) port = u->is_https ? 443 : 80;
+
+    QHINTERNET hses = f_open(L"Q'otro/1.1", 0 /* WINHTTP_ACCESS_TYPE_DEFAULT_PROXY */, NULL, NULL, 0);
+    QHINTERNET hcon = hses ? f_conn(hses, whost, port, 0) : NULL;
+    DWORD flags = u->is_https ? 0x00800000u /* WINHTTP_FLAG_SECURE */ : 0;
+    QHINTERNET hreq = hcon ? f_oreq(hcon, wmeth, wpath, NULL, NULL, NULL, flags) : NULL;
+    free(whost); free(wpath); free(wmeth);
+    if (!hreq) {
+        if (hcon) f_clos(hcon);
+        if (hses) f_clos(hses);
+        return 0;
+    }
+
+    if (headers && f_ahdr) {
+        for (int64_t i = 0; i < headers->cap; i++) {
+            if (!headers->entries[i].used || headers->entries[i].tomb) continue;
+            QObjStr *hv = q_val_to_str(vm, headers->entries[i].val, 0);
+            size_t hlen = (size_t)headers->entries[i].key->len + (size_t)hv->len + 8;
+            char *hl = (char *)malloc(hlen);
+            snprintf(hl, hlen, "%s: %s\r\n", headers->entries[i].key->data, hv->data);
+            wchar_t *whl = q_utf8_to_wide(hl);
+            if (whl) { f_ahdr(hreq, whl, (DWORD)-1, 0x20000000u /* WINHTTP_ADDREQ_FLAG_ADD */); free(whl); }
+            free(hl);
+        }
+    }
+    BOOL ok = f_send(hreq, NULL, 0, blen > 0 ? (void *)body : NULL, (DWORD)blen, (DWORD)blen, 0);
+    if (ok) ok = f_recv(hreq, NULL);
+    if (!ok) { f_clos(hreq); f_clos(hcon); f_clos(hses); return 0; }
+
+    DWORD status = 0, st_sz = sizeof(status);
+    f_qhdr(hreq, 0x20000000u | 19u /* WINHTTP_QUERY_FLAG_NUMBER | WINHTTP_QUERY_STATUS_CODE */,
+           NULL, &status, &st_sz, NULL);
+    *out_status = (int)status;
+
+    QSB resp; qsb_init(&resp);
+    for (;;) {
+        DWORD avail = 0;
+        if (!f_qava(hreq, &avail) || avail == 0) break;
+        char *tmp = (char *)malloc(avail);
+        DWORD read_n = 0;
+        if (f_read(hreq, tmp, avail, &read_n) && read_n > 0) qsb_add(&resp, tmp, (size_t)read_n);
+        free(tmp);
+        if (read_n == 0) break;
+    }
+    f_clos(hreq); f_clos(hcon); f_clos(hses);
+    *out_body = resp.buf;
+    *out_blen = resp.len;
+    return 1;
+}
+#endif
+
 static QVal q_http_do(QVM *vm, const char *method, const char *url, const char *body, size_t blen, QObjMap *headers) {
     char cur_url[2300];
     snprintf(cur_url, sizeof(cur_url), "%s", url);
@@ -785,8 +899,9 @@ static QVal q_http_do(QVM *vm, const char *method, const char *url, const char *
 #ifndef _WIN32
             ok = q_https_exchange(&u, req.buf, req.len, &raw, &raw_len);
 #else
-            /* On Windows without linked OpenSSL, fall back to WinHTTP/plain error gracefully */
-            ok = 0;
+            free(req.buf);
+            if (q_winhttp_do(vm, method, &u, body, blen, headers, &status, &rbody, &rblen)) break;
+            break;
 #endif
         } else {
             q_sock_t fd = q_tcp_connect(u.host, u.port);
@@ -2063,6 +2178,38 @@ static void q_def_bi(QVM *vm, const char *name, QBuiltinFn fn, int is_pure) {
     q_pop_roots(vm, 1);
 }
 
+/* Bitwise operations (pure builtins for crypto & systems code) */
+static QVal qbi_bit_and(QVM *vm, int argc, QVal *args) { (void)vm; return Q_INT((int64_t)((uint64_t)q_arg_i(argc, args, 0, 0) & (uint64_t)q_arg_i(argc, args, 1, 0))); }
+static QVal qbi_bit_or(QVM *vm, int argc, QVal *args)  { (void)vm; return Q_INT((int64_t)((uint64_t)q_arg_i(argc, args, 0, 0) | (uint64_t)q_arg_i(argc, args, 1, 0))); }
+static QVal qbi_bit_xor(QVM *vm, int argc, QVal *args) { (void)vm; return Q_INT((int64_t)((uint64_t)q_arg_i(argc, args, 0, 0) ^ (uint64_t)q_arg_i(argc, args, 1, 0))); }
+static QVal qbi_bit_not(QVM *vm, int argc, QVal *args) { (void)vm; return Q_INT((int64_t)(~(uint64_t)q_arg_i(argc, args, 0, 0))); }
+static QVal qbi_bit_shl(QVM *vm, int argc, QVal *args) { (void)vm; int64_t sh = q_arg_i(argc, args, 1, 0); return Q_INT((sh >= 0 && sh < 64) ? (int64_t)((uint64_t)q_arg_i(argc, args, 0, 0) << sh) : 0); }
+static QVal qbi_bit_shr(QVM *vm, int argc, QVal *args) { (void)vm; int64_t sh = q_arg_i(argc, args, 1, 0); return Q_INT((sh >= 0 && sh < 64) ? (int64_t)((uint64_t)q_arg_i(argc, args, 0, 0) >> sh) : 0); }
+static QVal qbi_ord(QVM *vm, int argc, QVal *args) {
+    QObjStr *s = q_arg_s(vm, argc, args, 0);
+    return Q_INT(s->len > 0 ? (unsigned char)s->data[0] : 0);
+}
+static QVal qbi_chr(QVM *vm, int argc, QVal *args) {
+    char c = (char)(q_arg_i(argc, args, 0, 0) & 255);
+    return Q_OBJ(q_str_new(vm, &c, 1));
+}
+static QVal qbi_str_bytes(QVM *vm, int argc, QVal *args) {
+    QObjStr *s = q_arg_s(vm, argc, args, 0);
+    QObjArr *a = q_arr_new(vm, s->len);
+    for (int64_t i = 0; i < s->len; i++) q_arr_push(vm, a, Q_INT((unsigned char)s->data[i]));
+    return Q_OBJ(a);
+}
+static QVal qbi_bytes_str(QVM *vm, int argc, QVal *args) {
+    if (argc < 1 || !Q_IS_OBJ_TYPE(args[0], QOBJ_ARR)) return Q_OBJ(q_str_cstr(vm, ""));
+    QObjArr *a = (QObjArr *)args[0].as.o;
+    char *buf = (char *)malloc((size_t)a->len + 1);
+    for (int64_t i = 0; i < a->len; i++) buf[i] = (char)(Q_IS_INT(a->data[i]) ? (a->data[i].as.i & 255) : 0);
+    buf[a->len] = '\0';
+    QObjStr *s = q_str_new(vm, buf, a->len);
+    free(buf);
+    return Q_OBJ(s);
+}
+
 static void q_register_builtins(QVM *vm) {
     q_def_bi(vm, "typeof", qbi_typeof, 1);
     q_def_bi(vm, "str", qbi_str, 1);
@@ -2186,4 +2333,15 @@ static void q_register_builtins(QVM *vm) {
     q_def_bi(vm, "sleep", qbi_sleep, 0);
     q_def_bi(vm, "gc_collect", qbi_gc_collect, 1);
     q_def_bi(vm, "gc_stats", qbi_gc_stats, 1);
+
+    q_def_bi(vm, "bit_and", qbi_bit_and, 1);
+    q_def_bi(vm, "bit_or", qbi_bit_or, 1);
+    q_def_bi(vm, "bit_xor", qbi_bit_xor, 1);
+    q_def_bi(vm, "bit_not", qbi_bit_not, 1);
+    q_def_bi(vm, "bit_shl", qbi_bit_shl, 1);
+    q_def_bi(vm, "bit_shr", qbi_bit_shr, 1);
+    q_def_bi(vm, "ord", qbi_ord, 1);
+    q_def_bi(vm, "chr", qbi_chr, 1);
+    q_def_bi(vm, "str_bytes", qbi_str_bytes, 1);
+    q_def_bi(vm, "bytes_str", qbi_bytes_str, 1);
 }

@@ -1,4 +1,4 @@
-/* Q'otro v1.0 — Standalone Programming Language (Unity Build Entrypoint) */
+/* Q'otro v1.1.0 — Standalone Programming Language (Unity Build Entrypoint) */
 
 #include "q_common.h"
 #include "q_gc.c"
@@ -6,10 +6,13 @@
 #include "q_ast.h"
 #include "q_parser.c"
 #include "q_compiler.c"
+#include "q_typecheck.c"
 #include "q_runtime.c"
 #include "q_vm.c"
 #include "q_jit.c"
+#include "q_thread.c"
 #include "q_bundle.c"
+#include "q_lsp.c"
 
 static int q_exec_source(QVM *vm, const char *path, const char *src_buf, size_t len, int compile_only) {
     int fid = q_register_source(vm, path, src_buf, len);
@@ -25,12 +28,29 @@ static int q_exec_source(QVM *vm, const char *path, const char *src_buf, size_t 
     qparse_mark_linked(&ps, path);
 
     QAstList prog = qparse_program(&ps);
+
+    QDiagList diags;
+    memset(&diags, 0, sizeof(diags));
+    q_typecheck_program(vm, &prog, &diags);
+    if (diags.err_count > 0 || (compile_only && diags.warn_count > 0)) {
+        qdiag_print_all(vm, &diags);
+        if (diags.err_count > 0) {
+            qarena_free(&arena);
+            for (int i = 0; i < ps.linked_len; i++) free(ps.linked[i]);
+            free(ps.linked);
+            return 1;
+        }
+    }
+
     QObjClosure *cl = q_compile_program(vm, &prog, path);
     qarena_free(&arena);
     for (int i = 0; i < ps.linked_len; i++) free(ps.linked[i]);
     free(ps.linked);
 
-    if (compile_only) return 0;
+    if (compile_only) {
+        printf("OK: %s (0 errors, %d warning(s))\n", path, diags.warn_count);
+        return 0;
+    }
 
     q_vm_run_closure(vm, cl, 0, NULL);
     if (vm->has_err) {
@@ -178,6 +198,9 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (argc >= 2 && !strcmp(argv[1], "lsp")) {
+        return q_run_lsp();
+    }
     if (argc >= 2 && !strcmp(argv[1], "build")) {
         if (argc < 3) { fprintf(stderr, "Usage: qotro build <app.qo> [-o output] [--asset file ...]\n"); return 1; }
         return q_cmd_build(argv[0], argc, argv);
@@ -213,7 +236,7 @@ int main(int argc, char **argv) {
     }
     if (!path) {
         if (argc == 1) return q_run_repl(use_jit);
-        fprintf(stderr, "Usage: %s [--vm|--jit] <file.qo> [args...] | check <file.qo> | build <file.qo> [-o out] [--asset f] | --repl | update | --version\n", argv[0]);
+        fprintf(stderr, "Usage: %s [--vm|--jit] <file.qo> [args...] | check <file.qo> | build <file.qo> [-o out] [--asset f] | lsp | --repl | update | --version\n", argv[0]);
         return 1;
     }
 

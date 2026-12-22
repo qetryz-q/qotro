@@ -430,6 +430,9 @@ static void q_gc_mark_obj(QObj *o) {
             q_gc_mark_val(bm->method);
             break;
         }
+        case QOBJ_CHAN:
+        case QOBJ_THREAD:
+            break;
     }
 }
 
@@ -509,6 +512,18 @@ static size_t q_gc_free_obj(QObj *o) {
         case QOBJ_BOUND_METHOD:
             freed = sizeof(QObjBoundMethod);
             break;
+        case QOBJ_CHAN: {
+            QObjChan *co = (QObjChan *)o;
+            q_shared_chan_release(co->ch);
+            freed = sizeof(QObjChan);
+            break;
+        }
+        case QOBJ_THREAD: {
+            QObjThread *to = (QObjThread *)o;
+            q_shared_thread_release(to->th);
+            freed = sizeof(QObjThread);
+            break;
+        }
     }
     free(o);
     return freed;
@@ -641,6 +656,8 @@ static const char *q_val_typeof(QVal v) {
                 case QOBJ_BUILTIN:
                 case QOBJ_COMPOSED:
                 case QOBJ_BOUND_METHOD: return "fn";
+                case QOBJ_CHAN:         return "chan";
+                case QOBJ_THREAD:       return "thread";
                 default:                return "obj";
             }
     }
@@ -794,6 +811,12 @@ static void qsb_fmt_val(QSB *sb, QVal v, int quote_nested, int depth) {
                     break;
                 case QOBJ_BOUND_METHOD:
                     qsb_adds(sb, "<method>");
+                    break;
+                case QOBJ_CHAN:
+                    qsb_adds(sb, "<chan>");
+                    break;
+                case QOBJ_THREAD:
+                    qsb_adds(sb, "<thread>");
                     break;
                 default:
                     qsb_adds(sb, "<obj>");

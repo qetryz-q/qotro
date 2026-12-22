@@ -1,0 +1,113 @@
+;; Q'otro Standard Library — Hashing, Encoding & Cipher Module (pure Q'otro v1.1)
+
+_HEX ::= "0123456789abcdef"
+_B64 ::= "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+q'(s: str) <pure> {
+    h := 2166136261
+    @ b <- str_bytes(s) {
+        h = bit_and(bit_xor(h, b) * 16777619, 4294967295)
+    }
+    ^ h
+} => fnv1a
+
+q'(s: str) <pure> {
+    h := 5381
+    @ b <- str_bytes(s) {
+        h = bit_and(h * 33 + b, 4294967295)
+    }
+    ^ h
+} => djb2
+
+q'(bytes) <pure> {
+    out := ""
+    @ b <- bytes {
+        v := bit_and(b, 255)
+        hi := bit_shr(v, 4)
+        lo := bit_and(v, 15)
+        out += _HEX[hi] + _HEX[lo]
+    }
+    ^ out
+} => hex_encode
+
+q'(c: str) <pure> {
+    | len(c) == 0 => -1
+    | _ => {
+        code := ord(lower(c))
+        ? code >= 48 && code <= 57 { ^ code - 48 }
+        ? code >= 97 && code <= 102 { ^ code - 87 }
+        ^ -1
+    }
+} => _hex_val
+
+q'(hex: str) <pure> {
+    out := []
+    n := slen(hex)
+    i := 0
+    @ i + 1 < n {
+        hi := _hex_val(hex[i])
+        lo := _hex_val(hex[i + 1])
+        ? hi >= 0 && lo >= 0 { push(out, bit_or(bit_shl(hi, 4), lo)) }
+        i += 2
+    }
+    ^ out
+} => hex_decode
+
+q'(s: str) <pure> {
+    bs := str_bytes(s)
+    n := len(bs)
+    out := ""
+    i := 0
+    @ i < n {
+        b0 := bs[i]
+        b1 := 0
+        b2 := 0
+        has1 := i + 1 < n
+        has2 := i + 2 < n
+        ? has1 { b1 = bs[i + 1] }
+        ? has2 { b2 = bs[i + 2] }
+        triple := bit_or(bit_or(bit_shl(b0, 16), bit_shl(b1, 8)), b2)
+        out += _B64[bit_and(bit_shr(triple, 18), 63)]
+        out += _B64[bit_and(bit_shr(triple, 12), 63)]
+        ? has1 { out += _B64[bit_and(bit_shr(triple, 6), 63)] } ! { out += "=" }
+        ? has2 { out += _B64[bit_and(triple, 63)] } ! { out += "=" }
+        i += 3
+    }
+    ^ out
+} => base64_encode
+
+q'(s: str) <pure> {
+    out := []
+    n := slen(s)
+    i := 0
+    @ i + 3 < n {
+        c0 := index_of(_B64, s[i])
+        c1 := index_of(_B64, s[i + 1])
+        c2 := index_of(_B64, s[i + 2])
+        c3 := index_of(_B64, s[i + 3])
+        ? c0 < 0 { c0 = 0 }
+        ? c1 < 0 { c1 = 0 }
+        v2 := c2
+        v3 := c3
+        ? v2 < 0 { v2 = 0 }
+        ? v3 < 0 { v3 = 0 }
+        triple := bit_or(bit_or(bit_shl(c0, 18), bit_shl(c1, 12)), bit_or(bit_shl(v2, 6), v3))
+        push(out, bit_and(bit_shr(triple, 16), 255))
+        ? s[i + 2] != "=" && c2 >= 0 { push(out, bit_and(bit_shr(triple, 8), 255)) }
+        ? s[i + 3] != "=" && c3 >= 0 { push(out, bit_and(triple, 255)) }
+        i += 4
+    }
+    ^ bytes_str(out)
+} => base64_decode
+
+q'(data_bytes, key_bytes) <pure> {
+    klen := len(key_bytes)
+    | klen == 0 => data_bytes
+    | _ => {
+        out := []
+        @ (i, b) <- data_bytes {
+            push(out, bit_xor(b, key_bytes[i % klen]))
+        }
+        ^ out
+    }
+} => xor_cipher

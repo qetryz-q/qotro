@@ -31,6 +31,7 @@ jobs:
         shell: pwsh
         run: |
           @'
+          link "std/math.qo"
           form P { x: float = 0.0, y: float = 0.0 }
           q'(self: P :: dx: float) { self.x += dx } => P::shift
           q'(n: int) <memo> {
@@ -39,11 +40,15 @@ jobs:
           } => fib
           p := P(10, 20)
           p.shift(5)
+          t := go(q'(n) => fib(n), 30)
+          ch := chan()
+          send(ch, "ok")
           ~>> <tag: "POS"> (p.x, p.y, p.x ~> p.y)
-          ~>> <tag: "FIB"> fib(30)
+          ~>> <tag: "THREAD"> (await(t), recv(ch), gcd(48, 18))
           guard { fault "ok" } trap e { ~>> "caught:${e}" }
           ~>> round(sin(1.5707963267948966) * 100)
           '@ | Set-Content -Encoding UTF8 win_smoke.qo
+          .\qotro.exe check win_smoke.qo
           .\qotro.exe win_smoke.qo
           .\qotro.exe build win_smoke.qo -o win_app.exe
           .\win_app.exe
@@ -54,6 +59,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item qotro.exe dist/
+          Copy-Item -Recurse std dist/
           Copy-Item -Recurse studio dist/
           Copy-Item -Recurse examples dist/
           Copy-Item -Recurse editors dist/

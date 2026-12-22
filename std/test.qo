@@ -1,0 +1,39 @@
+;; Q'otro Standard Library — Lightweight Test Helpers (pure Q'otro v1.1)
+
+_test_passed := 0
+_test_total  := 0
+
+q'(name: str, got, expected) {
+    _test_total += 1
+    ? got == expected {
+        ~>> <color: "green"> "OK   [${name}]"
+        _test_passed += 1
+    } ! {
+        ~>> <color: "red"> "FAIL [${name}] expected=${json_stringify(expected)} got=${json_stringify(got)}"
+    }
+} => assert_eq
+
+q'(name: str, cond) {
+    assert_eq(name, bool(cond), true)
+} => assert_true
+
+q'(name: str, fn_val) {
+    _test_total += 1
+    caught := false
+    guard {
+        fn_val()
+    } trap _e {
+        caught = true
+    }
+    ? caught {
+        ~>> <color: "green"> "OK   [${name}]"
+        _test_passed += 1
+    } ! {
+        ~>> <color: "red"> "FAIL [${name}] expected fault"
+    }
+} => assert_fault
+
+q'() {
+    ~>> "\nTotal: ${_test_passed}/${_test_total} passed"
+    ? _test_passed != _test_total { fault "test failures detected" }
+} => test_summary

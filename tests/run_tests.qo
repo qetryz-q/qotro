@@ -190,7 +190,90 @@ check_ok("gc_stress_250k",
     "sum := 0\n@ i <- 0..250000 {\n  s := \"k_\${i}\"\n  a := [i, i + 1]\n  sum += a[0]\n}\n~>> sum\n~>> gc_stats().collections > 0",
     "31249875000\ntrue")
 
-;; 16. Diagnostics & compile errors with [file:line:col] + caret
+;; 16. v1.1 True Multithreading & Channels (go, await, chan, send, recv, try_recv, close_chan)
+check_ok("threads_go_await_parallel",
+    "q'(n: int) <memo> {\n  | n <= 1 => ^ n\n  | _ => ^ fib(n - 1) + fib(n - 2)\n} => fib\nt1 := go(fib, 25)\nt2 := go(fib, 28)\n~>> (await(t1), await(t2), task_done(t1))",
+    "(75025, 317811, true)")
+
+check_ok("threads_chan_pipeline",
+    "ch := chan()\nq'(c, start: int, end: int) {\n  s := 0\n  @ i <- start..=end { s += i }\n  send(c, s)\n} => worker\nt1 := go(worker, ch, 1, 50)\nt2 := go(worker, ch, 51, 100)\n~>> (await(t1), await(t2))\nr := recv(ch) + recv(ch)\n~>> r\n~>> try_recv(ch)\nclose_chan(ch)\n~>> send(ch, 1)",
+    "(nil, nil)\n5050\n(false, nil)\nfalse")
+
+check_ok("threads_fault_propagation",
+    "q'(msg) { fault \"bg:\${msg}\" } => boom\nt := go(boom, \"kaput\")\nguard {\n  await(t)\n  ~>> \"UNREACHED\"\n} trap e {\n  ~>> \"caught:\${e}\"\n}",
+    "caught:bg:kaput")
+
+check_ok("threads_forms_closures",
+    "form Pt { x: int, y: int }\nq'(self: Pt) => self.x + self.y => Pt::sum\np := Pt(19, 23)\nk := 100\nfn := q'(pt) => pt.sum() + k\nt := go(fn, p)\n~>> await(t)",
+    "142")
+
+;; 17. v1.1 Static Type Checker (caught BEFORE running!)
+check_ok("typecheck_valid_forms_fns",
+    "form Box { n: int }\nq'(b: Box, d: int) : int => b.n + d => add_box\nb := Box(10)\n~>> add_box(b, 5)",
+    "15")
+
+check_err("typecheck_catches_before_run",
+    "form Pt { x: int, y: int }\np := Pt(1, 2)\n~>> \"SHOULD_NOT_RUN\"\n~>> p.missing\n",
+    "no field or method 'missing'")
+
+check_err("typecheck_typed_var_mismatch",
+    "x: int := \"nope\"\n~>> x\n",
+    "declared as 'int', got 'str'")
+
+check_err("typecheck_ret_mismatch",
+    "q'(x: int) : int { ^ \"bad\" } => f\n~>> f(1)\n",
+    "returns 'str', expected 'int'")
+
+;; 18. v1.1 Pure-Q'otro Standard Library (std/*)
+check_ok("stdlib_math",
+    "link \"std/math.qo\"\n~>> (gcd(48, 18), lcm(12, 18), is_prime(97), is_prime(100), factorial(6), round(remap(50, 0, 100, 200, 400)), median([30, 10, 50, 20]))",
+    "(6, 36, true, false, 720, 300, 25)")
+
+check_ok("stdlib_collections",
+    "link \"std/collections.qo\"\n~>> reverse([1, 2, 3])\n~>> unique([1, 2, 1, 3, 2])\n~>> flatten([1, [2, 3], 4])\n~>> chunk([1, 2, 3, 4, 5], 2)\n~>> merge_maps({ a: 1 }, { b: 2 })\n~>> group_by([1, 2, 3, 4], q'(x) => x % 2)",
+    "[3, 2, 1]\n[1, 2, 3]\n[1, 2, 3, 4]\n[[1, 2], [3, 4], [5]]\n{\"a\": 1, \"b\": 2}\n{\"1\": [1, 3], \"0\": [2, 4]}")
+
+check_ok("stdlib_crypto",
+    "link \"std/crypto.qo\"\nb64 := base64_encode(\"Q'otro 1.1!\")\n~>> b64\n~>> base64_decode(b64)\nhx := hex_encode(str_bytes(\"Hi!\"))\n~>> (hx, bytes_str(hex_decode(hx)))\nkey := str_bytes(\"KEY\")\nenc := xor_cipher(str_bytes(\"secret\"), key)\n~>> bytes_str(xor_cipher(enc, key))\n~>> fnv1a(\"qotro\") > 0",
+    "USdvdHJvIDEuMSE=\nQ'otro 1.1!\n(\"486921\", \"Hi!\")\nsecret\ntrue")
+
+;; 19. v1.1 QVFS build bundling std/ module executed from a separate dir
+write_file(".test_std_app.qo", "link \"std/crypto.qo\"\n~>> base64_encode(\"standalone\")\n")
+sb_out := exec("./qotro build .test_std_app.qo -o .test_std_bin 2>&1")
+sr_out := exec("mkdir -p .test_run_dir && mv .test_std_bin .test_run_dir/ && (cd .test_run_dir && ./.test_std_bin) 2>&1")
+rm(".test_std_app.qo")
+rm(".test_run_dir/.test_std_bin")
+rm(".test_run_dir")
+total += 1
+? contains(sb_out, "Built standalone executable") && sr_out == "c3RhbmRhbG9uZQ==" {
+    ~>> "OK   [qvfs_build_with_std]"
+    passed += 1
+} ! {
+    ~>> "FAIL [qvfs_build_with_std] build=${sb_out} run=${sr_out}"
+}
+
+;; 20. v1.1 Built-in LSP server JSON-RPC test
+q'(js: str) => "Content-Length: ${slen(js)}\r\n\r\n${js}" => lsp_frame
+lsp_m1 := "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}"
+lsp_m2 := "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///t.qo\",\"text\":\"form Hero { hp: int }\\n~>> Hero(1).bad_field\\n\"}}}"
+lsp_m3 := "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"file:///t.qo\"},\"position\":{\"line\":0,\"character\":0}}}"
+lsp_m4 := "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"file:///t.qo\"},\"position\":{\"line\":0,\"character\":1}}}"
+lsp_m5 := "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":\"file:///t.qo\"}}}"
+lsp_m6 := "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"shutdown\",\"params\":null}"
+lsp_m7 := "{\"jsonrpc\":\"2.0\",\"method\":\"exit\",\"params\":null}"
+lsp_payload := lsp_frame(lsp_m1) + lsp_frame(lsp_m2) + lsp_frame(lsp_m3) + lsp_frame(lsp_m4) + lsp_frame(lsp_m5) + lsp_frame(lsp_m6) + lsp_frame(lsp_m7)
+write_file(".test_lsp.in", lsp_payload)
+lsp_out := exec("./qotro lsp < .test_lsp.in 2>&1")
+rm(".test_lsp.in")
+total += 1
+? contains(lsp_out, "qotro-lsp") && contains(lsp_out, "publishDiagnostics") && contains(lsp_out, "bad_field") && contains(lsp_out, "Hero") && contains(lsp_out, "completionProvider") {
+    ~>> "OK   [lsp_jsonrpc_server]"
+    passed += 1
+} ! {
+    ~>> "FAIL [lsp_jsonrpc_server] got: ${lsp_out}"
+}
+
+;; 21. Diagnostics & compile errors with [file:line:col] + caret
 check_err("err_const_reassign", "X ::= 10\nX = 20\n", "cannot reassign constant 'X'")
 check_err("err_undef_var", "~>> nope_var\n", "undefined variable 'nope_var'")
 check_err("err_wrong_argc", "q'(a, b) => a + b => add\n~>> add(1)\n", "expects 2..2 arg")

@@ -700,10 +700,17 @@ static int q_jit_compile_proto(QVM *vm, QObjProto *p) {
     return 1;
 }
 
+static pthread_mutex_t q_jit_mtx = PTHREAD_MUTEX_INITIALIZER;
+
 static int q_jit_exec_closure(QVM *vm, QObjClosure *cl, QVal *locals, QVal *out_res) {
     QObjProto *p = cl->proto;
     if (!p->jit_code) {
-        if (!q_jit_compile_proto(vm, p)) return 0;
+        pthread_mutex_lock(&q_jit_mtx);
+        if (!p->jit_code && !p->jit_failed) {
+            q_jit_compile_proto(vm, p);
+        }
+        pthread_mutex_unlock(&q_jit_mtx);
+        if (!p->jit_code) return 0;
     }
     typedef QVal (*QJitEntry)(QVM *, QObjClosure *, QVal *, int);
     int fid = vm->frame_count - 1;

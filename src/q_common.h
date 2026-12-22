@@ -11,10 +11,22 @@
 #include <windows.h>
 #define popen _popen
 #define pclose _pclose
+#define strdup _strdup
 #define strncasecmp _strnicmp
 #define q_close_sock closesocket
 typedef SOCKET q_sock_t;
 #define Q_BAD_SOCK INVALID_SOCKET
+typedef CRITICAL_SECTION q_mutex_t;
+typedef CONDITION_VARIABLE q_cond_t;
+static inline void q_mutex_init(q_mutex_t *m) { InitializeCriticalSection(m); }
+static inline void q_mutex_lock(q_mutex_t *m) { EnterCriticalSection(m); }
+static inline void q_mutex_unlock(q_mutex_t *m) { LeaveCriticalSection(m); }
+static inline void q_mutex_destroy(q_mutex_t *m) { DeleteCriticalSection(m); }
+static inline void q_cond_init(q_cond_t *c) { InitializeConditionVariable(c); }
+static inline void q_cond_wait(q_cond_t *c, q_mutex_t *m) { SleepConditionVariableCS(c, m, INFINITE); }
+static inline void q_cond_signal(q_cond_t *c) { WakeConditionVariable(c); }
+static inline void q_cond_broadcast(q_cond_t *c) { WakeAllConditionVariable(c); }
+static inline void q_cond_destroy(q_cond_t *c) { (void)c; }
 #else
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE
@@ -39,6 +51,17 @@ typedef SOCKET q_sock_t;
 #define q_close_sock close
 typedef int q_sock_t;
 #define Q_BAD_SOCK (-1)
+typedef pthread_mutex_t q_mutex_t;
+typedef pthread_cond_t q_cond_t;
+static inline void q_mutex_init(q_mutex_t *m) { pthread_mutex_init(m, NULL); }
+static inline void q_mutex_lock(q_mutex_t *m) { pthread_mutex_lock(m); }
+static inline void q_mutex_unlock(q_mutex_t *m) { pthread_mutex_unlock(m); }
+static inline void q_mutex_destroy(q_mutex_t *m) { pthread_mutex_destroy(m); }
+static inline void q_cond_init(q_cond_t *c) { pthread_cond_init(c, NULL); }
+static inline void q_cond_wait(q_cond_t *c, q_mutex_t *m) { pthread_cond_wait(c, m); }
+static inline void q_cond_signal(q_cond_t *c) { pthread_cond_signal(c); }
+static inline void q_cond_broadcast(q_cond_t *c) { pthread_cond_broadcast(c); }
+static inline void q_cond_destroy(q_cond_t *c) { pthread_cond_destroy(c); }
 #endif
 
 #include <stdio.h>
@@ -54,7 +77,7 @@ typedef int q_sock_t;
 #include <setjmp.h>
 #include <errno.h>
 
-#define QOTRO_VERSION "1.0.0"
+#define QOTRO_VERSION "1.1.0"
 
 /* ===== VALUE REPRESENTATION (16-BYTE TAGGED QVal) ===== */
 
@@ -116,7 +139,9 @@ typedef enum {
     QOBJ_CLOSURE,
     QOBJ_BUILTIN,
     QOBJ_COMPOSED,
-    QOBJ_BOUND_METHOD
+    QOBJ_BOUND_METHOD,
+    QOBJ_CHAN,
+    QOBJ_THREAD
 } QObjType;
 
 struct QObj {
@@ -124,6 +149,75 @@ struct QObj {
     uint8_t  marked;
     QObj    *next;
 };
+
+/* Thread-safe wire values for cross-VM channel & thread return messaging */
+typedef enum {
+    QW_NIL = 0,
+    QW_INT,
+    QW_FLOAT,
+    QW_BOOL,
+    QW_STR,
+    QW_ARR,
+    QW_TUPLE,
+    QW_MAP,
+    QW_RANGE,
+    QW_CHAN
+} QWireKind;
+
+typedef struct QSharedChan QSharedChan;
+typedef struct QSharedThread QSharedThread;
+
+typedef struct QWireVal QWireVal;
+struct QWireVal {
+    QWireKind kind;
+    int64_t   i;
+    double    f;
+    int64_t   i2;
+    int       incl;
+    char     *s;
+    size_t    slen;
+    QWireVal *items;
+    QWireVal *vals; /* map values parallel to items (keys) */
+    int64_t   len;
+    QSharedChan *chan;
+};
+
+struct QSharedChan {
+    q_mutex_t mu;
+    q_cond_t  cv;
+    int       refcount;
+    int       closed;
+    QWireVal *buf;
+    int64_t   head;
+    int64_t   tail;
+    int64_t   len;
+    int64_t   cap;
+};
+
+struct QSharedThread {
+    q_mutex_t mu;
+    int       refcount;
+    volatile int done;
+    int       joined;
+    int       has_err;
+    char     *err_msg;
+    QWireVal  result;
+#ifdef _WIN32
+    HANDLE    th;
+#else
+    pthread_t th;
+#endif
+};
+
+typedef struct {
+    QObj         obj;
+    QSharedChan *ch;
+} QObjChan;
+
+typedef struct {
+    QObj           obj;
+    QSharedThread *th;
+} QObjThread;
 
 #define Q_OBJ_TYPE(v)      ((v).as.o->type)
 #define Q_IS_OBJ_TYPE(v,t) (Q_IS_OBJ(v) && (v).as.o->type == (t))
@@ -454,6 +548,7 @@ struct QVM {
     QJitRT       rt;
 
     QFrame       frames[Q_MAX_FRAMES];
+    int          frame_argc[Q_MAX_FRAMES];
     int          frame_count;
     QTryHandler  try_stack[Q_MAX_TRY];
     int          try_sp;
@@ -476,6 +571,12 @@ struct QVM {
     int          use_jit;
     int          repl_mode;
     jmp_buf      repl_jmp;
+    int          diag_mode;
+    jmp_buf      diag_jmp;
+    char         diag_err[512];
+    int          diag_err_file;
+    int          diag_err_line;
+    int          diag_err_col;
 
     int          script_argc;
     char       **script_argv;
@@ -566,6 +667,16 @@ static void q_print_source_caret(QVM *vm, int file_id, int line, int col) {
 }
 
 static void q_compile_error(QVM *vm, int file_id, int line, int col, const char *fmt, ...) {
+    if (vm && vm->diag_mode) {
+        va_list ap;
+        va_start(ap, fmt);
+        vsnprintf(vm->diag_err, sizeof(vm->diag_err), fmt, ap);
+        va_end(ap);
+        vm->diag_err_file = file_id;
+        vm->diag_err_line = line;
+        vm->diag_err_col = col;
+        longjmp(vm->diag_jmp, 1);
+    }
     const char *fname = (vm && file_id >= 0 && file_id < vm->file_count) ? vm->files[file_id].path : "<input>";
     fprintf(stderr, "[%s:%d:%d] ", fname, line, col);
     va_list ap;
@@ -643,6 +754,17 @@ static QVal q_vm_run_closure(QVM *vm, QObjClosure *cl, int argc, QVal *args);
 static void q_vm_init(QVM *vm);
 static void q_vm_free(QVM *vm);
 static void q_close_upvalues(QVM *vm, QVal *last);
+
+static QObjChan *q_chan_obj_new(QVM *vm, QSharedChan *ch);
+static QObjThread *q_thread_obj_new(QVM *vm, QSharedThread *th);
+static void q_shared_chan_release(QSharedChan *ch);
+static void q_shared_thread_release(QSharedThread *th);
+
+/* q_thread.c */
+static void q_register_thread_builtins(QVM *vm);
+
+/* q_bundle.c */
+static int q_get_self_path(const char *argv0, char *out, size_t cap);
 
 /* q_jit.c */
 static int q_jit_exec_closure(QVM *vm, QObjClosure *cl, QVal *locals, QVal *out_res);

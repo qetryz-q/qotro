@@ -122,6 +122,9 @@ static void qbundle_collect_links(QAstList *stmts, QBundleSet *bs) {
                     unsigned char *d = (unsigned char *)malloc((size_t)sz + 1);
                     flen = fread(d, 1, (size_t)sz, f);
                     qbundle_add(bs, lp, d, flen);
+                    /* Also register under relative std/... name if present so standalone works anywhere */
+                    const char *std_pos = strstr(lp, "std/");
+                    if (std_pos) qbundle_add(bs, std_pos, d, flen);
                     free(d);
                 }
                 fclose(f);

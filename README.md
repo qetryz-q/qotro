@@ -1,6 +1,6 @@
-# Q'otro v1.0
+# Q'otro v1.1
 
-An alien-geometric, super-readable standalone programming language written in pure C — with portal functions (`q'`), attributed signal channels (`~>>` / `<<~`), 64-bit mark-and-sweep GC, a Computed Goto bytecode VM, a native ARM64 JIT compiler (with native `guard`/`trap`/`fault` unwinding), pure-C HTTP sockets, built-in 2D graphics, persistent KV DB, and multi-file QVFS single-binary bundling. **Zero external libraries and zero Python dependencies.**
+An alien-geometric, super-readable standalone programming language written in pure C — with portal functions (`q'`), attributed signal channels (`~>>` / `<<~`), 64-bit mark-and-sweep GC, a Computed Goto bytecode VM, a native ARM64 JIT compiler (with native `guard`/`trap`/`fault` unwinding), **true multithreading + channels (`go`/`await`/`chan`)**, **compile-time static type checking (`qotro check`)**, a **built-in LSP server (`qotro lsp`)**, a **pure-Q'otro standard library (`std/`)**, pure-C HTTP sockets (plus **native WinHTTP HTTPS on Windows**), built-in 2D graphics, persistent KV DB, and multi-file QVFS single-binary bundling. **Zero external libraries and zero Python dependencies.**
 
 ## Install & Update
 
@@ -19,10 +19,11 @@ qotro update
 ## CLI Usage
 
 ```sh
-qotro app.qo [args...]                         # run (ARM64 JIT by default on aarch64)
+qotro app.qo [args...]                         # run (static typecheck + ARM64 JIT on aarch64)
 qotro --vm app.qo                              # run on bytecode VM
-qotro check app.qo                             # syntax/compile check without running
-qotro build app.qo [-o app] [--asset data.txt] # bundle all link modules + assets into 1 executable
+qotro check app.qo                             # static type & syntax check without running
+qotro lsp                                      # built-in JSON-RPC 2.0 Language Server (VS Code / Neovim / etc.)
+qotro build app.qo [-o app] [--asset data.txt] # bundle all link/std modules + assets into 1 executable
 qotro                                          # interactive multi-line REPL (q'~>)
 qotro --version                                # print version and backend
 qotro-studio                                   # launch pure Q'otro web IDE (http://127.0.0.1:8765)
@@ -32,7 +33,7 @@ qotro-studio                                   # launch pure Q'otro web IDE (htt
 
 Unlike Python, Q'otro feels like it came from another star system — yet reads effortlessly:
 
-| Feature | Q'otro v1.0 Syntax |
+| Feature | Q'otro v1.1 Syntax |
 | :--- | :--- |
 | Comments | `;; line comment` and nested `;* block *;` |
 | Bindings | `x := 10` (mutable), `PI ::= 3.14` (constant), `(a, b) := (1, 2)` |
@@ -43,9 +44,10 @@ Unlike Python, Q'otro feels like it came from another star system — yet reads 
 | Pattern Matching | `?? v { \| 0 => "zero" \| 1..=9 => "digit" \| (a, b) => "${a}:${b}" \| _ => "other" }` |
 | Orbits (Loops) | `@ cond { ... }`, `@ x <- 0..10 { ... }`, `@ (k, v) <- m { ... }`, `stop`, `skip` |
 | Forms & Methods | `form Vec2 { x: float = 0.0, y: float = 0.0 }` and `q'(self: Vec2 :: dx) { self.x += dx } => Vec2::move` |
+| Concurrency | `ch := chan()`, `t := go(fn, ch, x)`, `send(ch, v)`, `recv(ch)`, `await(t)` |
 | Errors | `guard { fault "boom" } trap e { ~>> e }` |
 | Pipelines & Compose | `5 \|> dbl \|> inc`, `dbl <\| 5`, `h := dbl >> inc` |
-| Modules | `link "lib.qo"` (bundled automatically by `qotro build`) |
+| Modules & Stdlib | `link "std/math.qo"`, `link "std/collections.qo"`, `link "std/crypto.qo"`, `link "std/test.qo"` |
 
 ## Function Attributes `<...>`
 
@@ -62,6 +64,13 @@ Combine any of these right after the parameter list of `q'(...)`:
 
 - **`~>>` output**: `tag`, `color` (`red`/`green`/`yellow`/`blue`/`magenta`/`cyan`/`white`/`gray`/`bold`), `end`, `sep`, `to` (`"out"`, `"err"`, `"file:path"`, `"file!:path"`), `time`, `repeat`, `json`, `pad`
 - **`<<~` input**: `prompt`, `as` (`"str"`, `"int"`, `"float"`), `default`
+
+## Standard Library (`std/`)
+
+- `std/math.qo` — `PI`, `TAU`, `E`, `PHI`, `deg2rad`, `rad2deg`, `lerp`, `inv_lerp`, `remap`, `smoothstep`, `gcd`, `lcm`, `is_prime`, `factorial`, `sum`, `mean`, `median`, `vec2_dot`, `vec2_dist`
+- `std/collections.qo` — `reverse`, `unique`, `flatten`, `chunk`, `take`, `drop`, `count_by`, `group_by`, `range_step`, `merge_maps`, `entries`, `from_entries`
+- `std/crypto.qo` — `fnv1a`, `djb2`, `hex_encode`, `hex_decode`, `base64_encode`, `base64_decode`, `xor_cipher`
+- `std/test.qo` — `assert_eq`, `assert_true`, `assert_fault`, `test_summary`
 
 ## Build & Test
 

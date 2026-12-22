@@ -835,6 +835,49 @@ static void qparse_mark_linked(QParser *p, const char *path) {
     p->linked[p->linked_len++] = strdup(path);
 }
 
+static char *qparse_resolve_link(QVM *vm, const char *cur_dir, const char *raw, char *resolved_out, size_t cap, size_t *out_len) {
+    char cand[1024];
+    /* 1. Relative to cur_dir */
+    if (raw[0] == '/' || (isalpha((unsigned char)raw[0]) && raw[1] == ':'))
+        snprintf(cand, sizeof(cand), "%s", raw);
+    else if (cur_dir[0] && strcmp(cur_dir, ".") != 0)
+        snprintf(cand, sizeof(cand), "%s/%s", cur_dir, raw);
+    else
+        snprintf(cand, sizeof(cand), "%s", raw);
+    char *content = q_read_text_disk_or_vfs(vm, cand, out_len);
+    if (content) { snprintf(resolved_out, cap, "%s", cand); return content; }
+
+    /* 2. Direct path (CWD or VFS) */
+    content = q_read_text_disk_or_vfs(vm, raw, out_len);
+    if (content) { snprintf(resolved_out, cap, "%s", raw); return content; }
+
+    /* 3. Relative to qotro executable dir & ../share/qotro */
+    char self_p[1024];
+    if (q_get_self_path(NULL, self_p, sizeof(self_p))) {
+        char *sl = strrchr(self_p, '/');
+        char *bs = strrchr(self_p, '\\');
+        if (bs && (!sl || bs > sl)) sl = bs;
+        if (sl) {
+            *sl = '\0';
+            snprintf(cand, sizeof(cand), "%s/%s", self_p, raw);
+            content = q_read_text_disk_or_vfs(vm, cand, out_len);
+            if (content) { snprintf(resolved_out, cap, "%s", cand); return content; }
+            snprintf(cand, sizeof(cand), "%s/../share/qotro/%s", self_p, raw);
+            content = q_read_text_disk_or_vfs(vm, cand, out_len);
+            if (content) { snprintf(resolved_out, cap, "%s", cand); return content; }
+        }
+    }
+
+    /* 4. $QOTRO_HOME */
+    const char *qh = getenv("QOTRO_HOME");
+    if (qh && qh[0]) {
+        snprintf(cand, sizeof(cand), "%s/%s", qh, raw);
+        content = q_read_text_disk_or_vfs(vm, cand, out_len);
+        if (content) { snprintf(resolved_out, cap, "%s", cand); return content; }
+    }
+    return NULL;
+}
+
 static QAst *qparse_link(QParser *p) {
     QToken lt = qparse_expect(p, QTOK_LINK, "'link'");
     QToken pt = qparse_expect(p, QTOK_STR, "module path string");
@@ -842,25 +885,18 @@ static QAst *qparse_link(QParser *p) {
     free(pt.sval);
 
     char full[1024];
-    if (raw[0] == '/' || (isalpha((unsigned char)raw[0]) && raw[1] == ':'))
-        snprintf(full, sizeof(full), "%s", raw);
-    else if (p->cur_dir[0] && strcmp(p->cur_dir, ".") != 0)
-        snprintf(full, sizeof(full), "%s/%s", p->cur_dir, raw);
-    else
-        snprintf(full, sizeof(full), "%s", raw);
+    size_t flen = 0;
+    char *content = qparse_resolve_link(p->vm, p->cur_dir, raw, full, sizeof(full), &flen);
+    if (!content) {
+        q_compile_error(p->vm, lt.file_id, lt.line, lt.col, "Link error: cannot open module '%s'", raw);
+    }
 
     QAst *node = qast_new(p->arena, QAST_LINK, lt.file_id, lt.line, lt.col);
     node->as.link.path = qarena_strdup(p->arena, full);
 
-    if (qparse_is_linked(p, full) || qparse_is_linked(p, raw)) return node;
+    if (qparse_is_linked(p, full) || qparse_is_linked(p, raw)) { free(content); return node; }
     qparse_mark_linked(p, full);
-
-    size_t flen = 0;
-    char *content = q_read_text_disk_or_vfs(p->vm, full, &flen);
-    if (!content) content = q_read_text_disk_or_vfs(p->vm, raw, &flen);
-    if (!content) {
-        q_compile_error(p->vm, lt.file_id, lt.line, lt.col, "Link error: cannot open module '%s'", raw);
-    }
+    qparse_mark_linked(p, raw);
 
     int fid = q_register_source(p->vm, full, content, flen);
     QLexer sub_lx;
