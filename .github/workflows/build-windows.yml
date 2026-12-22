@@ -63,7 +63,11 @@ jobs:
           Copy-Item -Recurse studio dist/
           Copy-Item -Recurse examples dist/
           Copy-Item -Recurse editors dist/
+          Copy-Item -Recurse assets dist/
+          Copy-Item -Recurse docs dist/
           Copy-Item README.md dist/
+          Copy-Item GUIDE_EN.md dist/
+          Copy-Item GUIDE_RU.md dist/
           @'
           @echo off
           cd /d "%~dp0"

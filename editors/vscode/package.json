@@ -1,8 +1,9 @@
 {
   "name": "qotro",
   "displayName": "Q'otro",
-  "description": "Syntax highlighting for the Q'otro (.qo) programming language",
-  "version": "0.6.1",
+  "description": "Syntax highlighting and language support for Q'otro v1.1 (.qo)",
+  "version": "1.1.0",
+  "icon": "logo.png",
   "publisher": "qetryz-q",
   "engines": {
     "vscode": "^1.60.0"

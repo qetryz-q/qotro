@@ -1,79 +1,186 @@
-# Q'otro v1.1
+<div align="center">
 
-An alien-geometric, super-readable standalone programming language written in pure C — with portal functions (`q'`), attributed signal channels (`~>>` / `<<~`), 64-bit mark-and-sweep GC, a Computed Goto bytecode VM, a native ARM64 JIT compiler (with native `guard`/`trap`/`fault` unwinding), **true multithreading + channels (`go`/`await`/`chan`)**, **compile-time static type checking (`qotro check`)**, a **built-in LSP server (`qotro lsp`)**, a **pure-Q'otro standard library (`std/`)**, pure-C HTTP sockets (plus **native WinHTTP HTTPS on Windows**), built-in 2D graphics, persistent KV DB, and multi-file QVFS single-binary bundling. **Zero external libraries and zero Python dependencies.**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/logo-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/logo.png">
+  <img src="./assets/logo.png" width="190" alt="Q'otro Logo">
+</picture>
+
+# Q'otro
+
+**An alien-geometric, standalone programming language written in 100% pure C.**<br>
+Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Goto VM + Native ARM64 JIT · True Multithreading · Static Type Checker · Built-in LSP · Zero Python.
+
+<p>
+  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.1.0-2ea44f?style=for-the-badge&logo=github&logoColor=white" alt="Release v1.1.0"></a>
+  <a href="https://github.com/qetryz-q/qotro/actions/workflows/build-windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/qetryz-q/qotro/build-windows.yml?branch=main&label=Windows%20Build&style=for-the-badge&logo=windows&logoColor=white" alt="Windows Build"></a>
+  <img src="https://img.shields.io/badge/Zero_Python-100%25_Pure_C-00599C?style=for-the-badge&logo=c&logoColor=white" alt="Pure C">
+  <img src="https://img.shields.io/badge/VM_%2B_ARM64_JIT-Native_Speed-8A2BE2?style=for-the-badge" alt="VM + ARM64 JIT">
+  <img src="https://img.shields.io/badge/Tests-82%2F82_Passing-2ea44f?style=for-the-badge" alt="Tests 82/82 Passing">
+  <img src="https://img.shields.io/badge/Threads_%2B_LSP-Built--in-0969da?style=for-the-badge" alt="Threads + LSP">
+</p>
+
+<p>
+  <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/📖_Complete_Guide-English-1f6feb?style=for-the-badge" alt="English Guide"></a>
+  <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/📖_Полный_гайд-Русский-0969da?style=for-the-badge" alt="Русский гайд"></a>
+  <a href="./docs/index.html"><img src="https://img.shields.io/badge/🌐_Interactive_UI-Web_Guide-8957e5?style=for-the-badge" alt="Interactive Web Guide"></a>
+  <a href="https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip"><img src="https://img.shields.io/badge/⬇_Download-Windows_ZIP-238636?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows ZIP"></a>
+</p>
+
+</div>
+
+---
+
+Q'otro v1.1 ships in a single tiny C codebase with **zero external libraries** and **zero Python dependencies**. It pairs an unmistakable, non-Python portal syntax with serious systems engineering: a 64-bit tagged `QVal` runtime with Mark-and-Sweep GC, Computed Goto bytecode VM, native ARM64 JIT compiler with native `guard`/`trap`/`fault` unwinding, isolated OS-thread parallelism with FIFO channels (`go`/`await`/`chan`), compile-time static type checking (`qotro check`), a built-in JSON-RPC 2.0 LSP server (`qotro lsp`), a pure-Q'otro standard library (`std/`), raw C HTTP sockets (plus native **WinHTTP HTTPS** on Windows), built-in 2D graphics, persistent KV DB, and multi-file **QVFS** single-binary bundling.
+
+## At a Glance
+
+```qotro
+link "std/math.qo"
+
+;; Portal function: params & <attributes> on the left, name AT THE END
+q'(n: int) <memo, pure> {
+    | n <= 1 => ^ n
+    | _      => ^ fib(n - 1) + fib(n - 2)
+} => fib
+
+;; Parallel worker thread communicating through a FIFO channel
+ch := chan()
+worker := go(q'(c, n) {
+    send(c, fib(n))
+}, ch, 32)
+await(worker)
+
+result := recv(ch) |> q'(v) => v + gcd(48, 18)
+~>> <tag: "SIGNAL", color: "cyan", time: true> "Result = ${result}"
+```
 
 ## Install & Update
 
-Works on Termux (Android), Linux, and macOS (requires `git` and `clang`/`gcc`):
+### Termux (Android), Linux & macOS
+
+Requires `git` and `clang` or `gcc`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh
 ```
 
-Update anytime:
+Update anytime to the latest release:
 
 ```sh
 qotro update
 ```
 
+### Windows (PowerShell — no admin rights needed)
+
+```powershell
+$dir = "$env:LOCALAPPDATA\qotro"
+New-Item -ItemType Directory -Force $dir | Out-Null
+Invoke-WebRequest -Uri "https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip" -OutFile "$dir\qotro-windows.zip"
+Expand-Archive -Path "$dir\qotro-windows.zip" -DestinationPath $dir -Force
+Remove-Item "$dir\qotro-windows.zip"
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+if ($userPath -notlike "*$dir*") { [Environment]::SetEnvironmentVariable("Path", "$userPath;$dir", "User") }
+$env:Path += ";$dir"
+qotro --version
+```
+
+> [!TIP]
+> Prefer a manual download? Grab [`qotro-windows.zip`](https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip) or standalone [`qotro.exe`](https://github.com/qetryz-q/qotro/releases/latest/download/qotro.exe) from the [Releases page](https://github.com/qetryz-q/qotro/releases/tag/latest). Launch `qotro-studio.bat` inside the extracted folder for the visual Web IDE and built-in interactive guide.
+
 ## CLI Usage
 
 ```sh
-qotro app.qo [args...]                         # run (static typecheck + ARM64 JIT on aarch64)
-qotro --vm app.qo                              # run on bytecode VM
-qotro check app.qo                             # static type & syntax check without running
-qotro lsp                                      # built-in JSON-RPC 2.0 Language Server (VS Code / Neovim / etc.)
-qotro build app.qo [-o app] [--asset data.txt] # bundle all link/std modules + assets into 1 executable
-qotro                                          # interactive multi-line REPL (q'~>)
-qotro --version                                # print version and backend
-qotro-studio                                   # launch pure Q'otro web IDE (http://127.0.0.1:8765)
+qotro app.qo [args...]                          # run (static typecheck + ARM64 JIT on aarch64)
+qotro --vm app.qo                               # run on Computed Goto bytecode VM
+qotro --jit app.qo                              # force ARM64 JIT execution
+qotro check app.qo                              # static type & syntax check without running
+qotro lsp                                       # built-in JSON-RPC 2.0 Language Server
+qotro build app.qo [-o app] [--asset data.txt]  # bundle link/std modules + assets into 1 executable
+qotro                                           # interactive multi-line REPL (q'~>)
+qotro --version                                 # print version and backend
+qotro-studio                                    # launch Q'otro Studio IDE + /guide (127.0.0.1:8765)
 ```
 
-## 5-Glyph Quick-Start Cheat Sheet
+## 6-Glyph Quick-Start Cheat Sheet
 
-Unlike Python, Q'otro feels like it came from another star system — yet reads effortlessly:
+Unlike Python, Q'otro reads like a geometric signal protocol from another star system:
 
-| Feature | Q'otro v1.1 Syntax |
+| Glyph / Feature | Q'otro v1.1 Syntax |
 | :--- | :--- |
 | Comments | `;; line comment` and nested `;* block *;` |
-| Bindings | `x := 10` (mutable), `PI ::= 3.14` (constant), `(a, b) := (1, 2)` |
-| **Portal Functions (`q'`)** | `q'(n: int) <memo> { \| n <= 1 => ^ n \| _ => ^ fib(n - 1) + fib(n - 2) } => fib` |
+| Bindings | `x := 10` (mutable), `PI ::= 3.14` (const), `x: int := 1`, `(a, b) := (1, 2)` |
+| **1. Portal Functions (`q'`)** | `q'(n: int) <memo> { \| n <= 1 => ^ n \| _ => ^ fib(n - 1) + fib(n - 2) } => fib` |
 | Short / Lambda | `q'(x) => x * 2 => dbl` and `inc := q'(x) => x + 1` |
-| Signal Output / Input | `~>> <tag: "OK", color: "cyan", time: true> "Ready"` and `<<~ <prompt: "> ", as: "int">` |
-| Branching | `? cond { ... } ?! other { ... } ! { ... }` |
-| Pattern Matching | `?? v { \| 0 => "zero" \| 1..=9 => "digit" \| (a, b) => "${a}:${b}" \| _ => "other" }` |
-| Orbits (Loops) | `@ cond { ... }`, `@ x <- 0..10 { ... }`, `@ (k, v) <- m { ... }`, `stop`, `skip` |
+| **2. Signal I/O (`~>>` / `<<~`)** | `~>> <tag: "OK", color: "cyan", time: true> "Ready"` and `<<~ <prompt: "> ", as: "int">` |
+| **3. Branching (`?` / `?!` / `!`)** | `? cond { ... } ?! other { ... } ! { ... }` |
+| **4. Pattern Matching (`??`)** | `?? v { \| 0 => "zero" \| 1 \| 2 => "tiny" \| 3..=9 => "digit" \| (a, b) => "${a}:${b}" \| _ => "other" }` |
+| **5. Orbits / Loops (`@`)** | `@ cond { ... }`, `@ x <- 0..10 { ... }`, `@ (k, v) <- m { ... }`, `stop`, `skip` |
+| **6. Pipelines (`\|>` / `<\|` / `>>`)** | `5 \|> dbl \|> inc`, `dbl <\| 5`, `h := dbl >> inc` |
 | Forms & Methods | `form Vec2 { x: float = 0.0, y: float = 0.0 }` and `q'(self: Vec2 :: dx) { self.x += dx } => Vec2::move` |
-| Concurrency | `ch := chan()`, `t := go(fn, ch, x)`, `send(ch, v)`, `recv(ch)`, `await(t)` |
-| Errors | `guard { fault "boom" } trap e { ~>> e }` |
-| Pipelines & Compose | `5 \|> dbl \|> inc`, `dbl <\| 5`, `h := dbl >> inc` |
+| Multithreading & Channels | `ch := chan()`, `t := go(fn, ch, x)`, `send(ch, v)`, `recv(ch)`, `await(t)` |
+| Structured Errors | `guard { fault "boom" } trap e { ~>> e }` |
 | Modules & Stdlib | `link "std/math.qo"`, `link "std/collections.qo"`, `link "std/crypto.qo"`, `link "std/test.qo"` |
 
-## Function Attributes `<...>`
+## Function Attributes `<...>` & Signal Channels
 
-Combine any of these right after the parameter list of `q'(...)`:
+Attach declarative superpowers directly after `q'(...)`:
 
-- `<memo>` — automatic argument-keyed memoization cache
-- `<pure>` — blocks I/O, network, files, `rand`, `sleep`, and outer/global mutations (throws catchable `fault`)
-- `<trace>` — prints live indented call/return traces (`~> fn(...)` / `<= fn => res`)
-- `<once>` — computes body once and caches the result forever
-- `<retry: N>` — automatically retries on `fault` up to `N` times before propagating
-- `<state: x = 0>` / `<state(a = 0, b = "ok")>` — persistent private memory cells attached to the closure
+| Attribute | Effect |
+| :--- | :--- |
+| `<memo>` | Automatic argument-keyed memoization cache |
+| `<pure>` | Blocks I/O, network, files, `rand`, `sleep`, and outer mutations (throws catchable `fault`) |
+| `<trace>` | Prints live indented call/return traces (`~> fn(...)` / `<= fn => res`) |
+| `<once>` | Computes the body once and caches the result forever |
+| `<retry: N>` | Automatically retries on `fault` up to `N` times before propagating |
+| `<state: x = 0>` / `<state(a = 0, b = "ok")>` | Persistent private state cells attached to the closure |
 
-## Signal Channel Attributes `~>>` / `<<~`
-
+Signal channel attributes:
 - **`~>>` output**: `tag`, `color` (`red`/`green`/`yellow`/`blue`/`magenta`/`cyan`/`white`/`gray`/`bold`), `end`, `sep`, `to` (`"out"`, `"err"`, `"file:path"`, `"file!:path"`), `time`, `repeat`, `json`, `pad`
 - **`<<~` input**: `prompt`, `as` (`"str"`, `"int"`, `"float"`), `default`
 
 ## Standard Library (`std/`)
 
-- `std/math.qo` — `PI`, `TAU`, `E`, `PHI`, `deg2rad`, `rad2deg`, `lerp`, `inv_lerp`, `remap`, `smoothstep`, `gcd`, `lcm`, `is_prime`, `factorial`, `sum`, `mean`, `median`, `vec2_dot`, `vec2_dist`
-- `std/collections.qo` — `reverse`, `unique`, `flatten`, `chunk`, `take`, `drop`, `count_by`, `group_by`, `range_step`, `merge_maps`, `entries`, `from_entries`
-- `std/crypto.qo` — `fnv1a`, `djb2`, `hex_encode`, `hex_decode`, `base64_encode`, `base64_decode`, `xor_cipher`
-- `std/test.qo` — `assert_eq`, `assert_true`, `assert_fault`, `test_summary`
+| Module | Exports |
+| :--- | :--- |
+| [`std/math.qo`](./std/math.qo) | `PI`, `TAU`, `E`, `PHI`, `deg2rad`, `rad2deg`, `lerp`, `inv_lerp`, `remap`, `smoothstep`, `gcd`, `lcm`, `is_prime`, `factorial`, `sum`, `mean`, `median`, `vec2_dot`, `vec2_dist` |
+| [`std/collections.qo`](./std/collections.qo) | `reverse`, `unique`, `flatten`, `chunk`, `take`, `drop`, `count_by`, `group_by`, `range_step`, `merge_maps`, `entries`, `from_entries` |
+| [`std/crypto.qo`](./std/crypto.qo) | `fnv1a`, `djb2`, `hex_encode`, `hex_decode`, `base64_encode`, `base64_decode`, `xor_cipher` |
+| [`std/test.qo`](./std/test.qo) | `assert_eq`, `assert_true`, `assert_fault`, `test_summary` |
 
 ## Build & Test
 
 ```sh
 make clean && make && make test
 ```
+
+Verified on `aarch64` Termux with `clang` (0 warnings / 0 errors) and **82/82 tests passing** (full VM + ARM64 JIT parity).
+
+---
+
+## Complete Programming Guides
+
+Ready to master Q'otro from your very first signal to multithreaded servers? Pick your preferred guide right here:
+
+| Guide | Language | Format | Description |
+| :--- | :--- | :--- | :--- |
+| **[`GUIDE_EN.md`](./GUIDE_EN.md)** | English | Markdown | Full 16-chapter programming manual with tables, tips, and 3 complete mini-projects |
+| **[`GUIDE_RU.md`](./GUIDE_RU.md)** | Русский | Markdown | Полное руководство из 16 глав с таблицами, советами и 3 готовыми мини-проектами |
+| **[`docs/index.html`](./docs/index.html)** | EN / RU | Interactive Web UI | Searchable dark/light web guide with instant EN/RU switch, syntax highlighting & copy buttons (`qotro-studio` → `http://127.0.0.1:8765/guide`) |
+
+<p align="center">
+  <a href="./GUIDE_EN.md"><img src="./assets/logo-icon-dark.png" width="32" alt="Q'otro"></a><br>
+  <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/Read_GUIDE__EN.md-English_Manual-1f6feb?style=for-the-badge" alt="Read GUIDE_EN.md"></a>
+  <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/Читать_GUIDE__RU.md-Русское_руководство-0969da?style=for-the-badge" alt="Читать GUIDE_RU.md"></a>
+  <a href="./docs/index.html"><img src="https://img.shields.io/badge/Open_Web_Guide-docs%2Findex.html-8957e5?style=for-the-badge" alt="Open Web Guide"></a>
+</p>
+
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/logo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/logo.png">
+    <img src="./assets/logo.png" width="64" alt="Q'otro Emblem">
+  </picture>
+  <br>
+  <sub><b>Q'otro v1.1.0</b> — Forged in pure C. Designed to look alien, run fast, and stay independent.</sub>
+</div>

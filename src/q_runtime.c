@@ -1821,9 +1821,10 @@ static QVal q_send_http_resp(int rid, int status, const char *ct, const char *bo
     if (rid < 0 || rid >= Q_MAX_REQS || !q_reqs[rid].open) return Q_INT(-1);
     q_sock_t fd = q_reqs[rid].fd;
     char hdr[512];
+    const char *cs = (strncmp(ct, "text/", 5) == 0 || strcmp(ct, "application/json") == 0) ? "; charset=utf-8" : "";
     int hlen = snprintf(hdr, sizeof(hdr),
-        "HTTP/1.1 %d %s\r\nContent-Type: %s; charset=utf-8\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
-        status, q_http_status_text(status), ct, blen);
+        "HTTP/1.1 %d %s\r\nContent-Type: %s%s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+        status, q_http_status_text(status), ct, cs, blen);
     size_t sent = 0;
     while (sent < (size_t)hlen) {
 #ifdef _WIN32

@@ -1,4 +1,4 @@
-;; Q'otro Studio web server written in pure Q'otro v1.0 (zero Python!)
+;; Q'otro Studio web server written in pure Q'otro v1.1 (zero Python!)
 
 q'(flag: str) {
     t0 := time_ms()
@@ -17,7 +17,8 @@ srv := http_listen(8765)
 ? srv < 0 {
     ~>> <tag: "ERROR", color: "red"> "Failed to bind 127.0.0.1:8765"
 } ! {
-    ~>> <tag: "STUDIO", color: "cyan"> "Q'otro Studio v1.0 -> http://127.0.0.1:8765"
+    ~>> <tag: "STUDIO", color: "cyan"> "Q'otro Studio v1.1 -> http://127.0.0.1:8765"
+    ~>> <tag: "GUIDE", color: "green"> "Interactive Guide -> http://127.0.0.1:8765/guide"
     ~>> "Open this URL in your browser (Ctrl+C to stop)"
     @ {
         req := http_accept(srv)
@@ -26,6 +27,21 @@ srv := http_listen(8765)
             ?? path {
                 | "/" => {
                     http_send(req, "text/html", read_file("studio/index.html"))
+                }
+                | "/guide" => {
+                    http_send(req, "text/html", read_file("docs/index.html"))
+                }
+                | "/logo.png" | "/assets/logo-icon.png" => {
+                    http_send(req, "image/png", read_file("assets/logo-icon.png"))
+                }
+                | "/logo-dark.png" | "/assets/logo-icon-dark.png" => {
+                    http_send(req, "image/png", read_file("assets/logo-icon-dark.png"))
+                }
+                | "/assets/logo.png" => {
+                    http_send(req, "image/png", read_file("assets/logo.png"))
+                }
+                | "/assets/logo-dark.png" => {
+                    http_send(req, "image/png", read_file("assets/logo-dark.png"))
                 }
                 | "/api/examples" => {
                     ex := {

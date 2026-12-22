@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Q'otro Studio — Playground &amp; Reference</title>
+<link rel="icon" type="image/png" href="/assets/logo-icon-dark.png">
 <style>
 :root{
   --bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--border:#2b3444;
@@ -21,6 +22,8 @@ button:hover{border-color:var(--accent)}
 .btn-run{background:#238636;border-color:#2ea043;color:#fff}
 .btn-run:hover{background:#2ea043}
 .btn-cmp{background:#1f6feb33;border-color:var(--accent);color:var(--accent)}
+.btn-guide{display:inline-flex;align-items:center;gap:5px;text-decoration:none;font:inherit;font-weight:600;color:var(--text);background:#8957e533;border:1px solid #8957e588;border-radius:8px;padding:6px 10px;transition:.12s}
+.btn-guide:hover{border-color:#bc8cff;background:#8957e555}
 .tabs-mobile{display:none;background:var(--panel);border-bottom:1px solid var(--border);padding:6px 10px;gap:8px}
 .tabs-mobile button.active{background:var(--accent);color:#0d1117;border-color:var(--accent)}
 main{flex:1;min-height:0;display:grid;grid-template-columns:1.25fr 0.95fr;gap:0}
@@ -71,7 +74,8 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1.25fr 0.95fr;gap:0}
 </head>
 <body>
 <header>
-  <div class="brand">Q'otro Studio <span class="badge">ARM64 JIT</span></div>
+  <div class="brand"><img src="/assets/logo-icon-dark.png" alt="Q'otro" style="width:26px;height:26px;object-fit:contain"> Q'otro Studio <span class="badge">v1.1 • ARM64 JIT</span></div>
+  <a href="/guide" target="_blank" class="btn-guide">📖 Guide</a>
   <select id="examples"><option value="">Examples...</option></select>
   <select id="mode">
     <option value="jit">ARM64 JIT</option>
@@ -91,7 +95,7 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1.25fr 0.95fr;gap:0}
     <div class="hint-bar" id="hintBar">Tip: place cursor on any built-in (e.g. <b>json_get</b>, <b>http_get</b>, <b>split</b>) to view its signature.</div>
     <div class="editor-wrap">
       <pre class="editor-layer" id="hl" aria-hidden="true"></pre>
-      <textarea class="editor-layer" id="code" spellcheck="false" autocomplete="off" autocapitalize="off">;; Welcome to Q'otro v1.0 Studio (Alien Portal Mode)
+      <textarea class="editor-layer" id="code" spellcheck="false" autocomplete="off" autocapitalize="off">;; Welcome to Q'otro v1.1 Studio (Alien Portal Mode)
 q'(n: int) <memo> {
     | n <= 1 => ^ n
     | _      => ^ fib(n - 1) + fib(n - 2)

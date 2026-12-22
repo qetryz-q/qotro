@@ -1,0 +1,1069 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Q'otro v1.1 — Interactive Programming Guide (EN / RU)</title>
+<link rel="icon" id="favicon" type="image/png" href="logo-dark.png">
+<style>
+:root[data-theme="dark"]{
+  --bg:#080b11;
+  --bg-grad:radial-gradient(ellipse 80% 50% at 50% -15%,rgba(57,197,207,.16),transparent 65%),radial-gradient(ellipse 60% 40% at 85% 15%,rgba(137,87,229,.12),transparent 60%);
+  --surface:#0f141d;
+  --surface2:#161d29;
+  --surface3:#1d2636;
+  --border:#263245;
+  --text:#e6edf6;
+  --muted:#8b9bb4;
+  --accent:#39c5cf;
+  --accent2:#7c9cff;
+  --purple:#bc8cff;
+  --green:#2ea44f;
+  --green-soft:rgba(46,164,79,.16);
+  --amber:#e3b341;
+  --amber-soft:rgba(227,179,65,.13);
+  --red:#f85149;
+  --red-soft:rgba(248,81,73,.13);
+  --code-bg:#0a0e16;
+  --shadow:0 12px 36px rgba(0,0,0,.45);
+}
+:root[data-theme="light"]{
+  --bg:#f6f8fb;
+  --bg-grad:radial-gradient(ellipse 80% 50% at 50% -15%,rgba(31,111,235,.10),transparent 65%),radial-gradient(ellipse 60% 40% at 85% 15%,rgba(137,87,229,.08),transparent 60%);
+  --surface:#ffffff;
+  --surface2:#f0f4f9;
+  --surface3:#e4ebf4;
+  --border:#d0dae7;
+  --text:#17202e;
+  --muted:#526178;
+  --accent:#0b7a85;
+  --accent2:#1f6feb;
+  --purple:#6f42c1;
+  --green:#238636;
+  --green-soft:rgba(35,134,54,.10);
+  --amber:#9a6700;
+  --amber-soft:rgba(154,103,0,.10);
+  --red:#cf222e;
+  --red-soft:rgba(207,34,46,.08);
+  --code-bg:#0d1117;
+  --shadow:0 10px 30px rgba(23,32,46,.08);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  background-color:var(--bg);
+  background-image:var(--bg-grad);
+  background-attachment:fixed;
+  color:var(--text);
+  font:15px/1.62 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+#progress{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,var(--accent),var(--purple),var(--green));z-index:100;transition:width .08s linear}
+header.topbar{
+  position:sticky;top:0;z-index:50;
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:10px 18px;
+  background:color-mix(in srgb,var(--surface) 88%,transparent);
+  backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--border);
+}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text);font-weight:800;font-size:17px;letter-spacing:.2px}
+.brand img{width:30px;height:30px;object-fit:contain;transition:transform .2s}
+.brand:hover img{transform:scale(1.08) rotate(-4deg)}
+.ver-pill{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--surface3);color:var(--accent);border:1px solid var(--border)}
+.search-wrap{flex:1;min-width:170px;max-width:380px;margin:0 auto;position:relative}
+.search-wrap input{
+  width:100%;padding:7px 12px 7px 34px;border-radius:10px;
+  border:1px solid var(--border);background:var(--surface2);color:var(--text);font:inherit;font-size:13.5px;outline:none;
+}
+.search-wrap input:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
+.search-icon{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:13px;pointer-events:none}
+.top-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.btn{
+  display:inline-flex;align-items:center;gap:6px;text-decoration:none;cursor:pointer;
+  font:inherit;font-size:13px;font-weight:650;padding:6px 11px;border-radius:9px;
+  border:1px solid var(--border);background:var(--surface2);color:var(--text);transition:.14s;
+}
+.btn:hover{border-color:var(--accent);transform:translateY(-1px)}
+.btn-green{background:var(--green);border-color:#3fb950;color:#fff}
+.btn-green:hover{background:#2c974b;border-color:#56d364}
+.lang-group{display:inline-flex;border:1px solid var(--border);border-radius:9px;overflow:hidden;background:var(--surface2)}
+.lang-btn{border:0;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;font-weight:750;padding:6px 10px;cursor:pointer;transition:.14s}
+.lang-btn.active{background:var(--accent2);color:#fff}
+.menu-btn{display:none}
+.layout{display:grid;grid-template-columns:280px minmax(0,1fr);max-width:1420px;margin:0 auto;gap:24px;padding:24px 20px 64px}
+aside.sidebar{
+  position:sticky;top:76px;align-self:start;max-height:calc(100vh - 96px);overflow-y:auto;
+  background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:14px;box-shadow:var(--shadow);
+}
+.side-title{font-size:11px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);padding:4px 10px 8px}
+.nav-link{
+  display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--muted);
+  font-size:13.2px;padding:7px 10px;border-radius:9px;margin-bottom:2px;transition:.12s;
+}
+.nav-link:hover{background:var(--surface2);color:var(--text)}
+.nav-link.active{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);font-weight:700}
+.nav-num{font:700 11px ui-monospace,monospace;opacity:.75;min-width:20px}
+main.content{min-width:0;display:flex;flex-direction:column;gap:22px}
+.hero{
+  background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:34px 28px;
+  text-align:center;box-shadow:var(--shadow);position:relative;overflow:hidden;
+}
+.hero img{width:118px;height:118px;object-fit:contain;margin-bottom:10px;filter:drop-shadow(0 8px 24px rgba(57,197,207,.25))}
+.hero h1{margin:0 0 8px;font-size:clamp(26px,4vw,40px);line-height:1.15;letter-spacing:-.5px}
+.hero p{margin:0 auto 20px;max-width:720px;color:var(--muted);font-size:15.5px}
+.badges{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-bottom:18px}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:750;padding:5px 12px;border-radius:99px;border:1px solid var(--border);background:var(--surface2);color:var(--text)}
+.badge.green{background:var(--green-soft);border-color:#2ea44f88;color:#3fb950}
+.badge.cyan{background:color-mix(in srgb,var(--accent) 14%,transparent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);color:var(--accent)}
+.badge.purple{background:color-mix(in srgb,var(--purple) 14%,transparent);border-color:color-mix(in srgb,var(--purple) 45%,transparent);color:var(--purple)}
+.glyph-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:18px;text-align:left}
+.glyph-card{background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px}
+.glyph-sym{font:800 18px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--accent);margin-bottom:4px}
+.glyph-desc{font-size:12.5px;color:var(--muted)}
+section.chapter{
+  background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:24px 26px;
+  scroll-margin-top:82px;box-shadow:var(--shadow);
+}
+.ch-head{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.ch-num{
+  display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:11px;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 26%,transparent),color-mix(in srgb,var(--purple) 22%,transparent));
+  border:1px solid var(--border);color:var(--accent);font:800 14px ui-monospace,monospace;flex-shrink:0;
+}
+.ch-head h2{margin:0;font-size:21px;line-height:1.25}
+.ch-body p{margin:0 0 12px;color:var(--text)}
+.ch-body ul{margin:6px 0 14px 20px;padding:0}
+.ch-body li{margin-bottom:5px}
+.ch-body code:not(pre code){
+  font:600 13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  padding:2px 6px;border-radius:6px;background:var(--surface3);color:var(--accent);
+}
+.callout{border-radius:12px;padding:12px 15px;margin:12px 0;font-size:14px;border-left:4px solid var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.callout.warn{border-left-color:var(--amber);background:var(--amber-soft)}
+.callout.good{border-left-color:var(--green);background:var(--green-soft)}
+.table-wrap{overflow-x:auto;margin:12px 0 16px;border:1px solid var(--border);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--border);vertical-align:top}
+th{background:var(--surface2);font-weight:750;font-size:12.5px;letter-spacing:.3px;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+.code-box{position:relative;margin:12px 0 16px;border-radius:12px;overflow:hidden;border:1px solid #263245;background:var(--code-bg)}
+.code-bar{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;background:#111824;border-bottom:1px solid #233044;font:600 11.5px ui-monospace,monospace;color:#8b9bb4}
+.copy-btn{border:1px solid #2f3e56;background:#1a2434;color:#d6e0f0;font:600 11.5px system-ui,sans-serif;padding:3px 9px;border-radius:6px;cursor:pointer;transition:.12s}
+.copy-btn:hover{border-color:#39c5cf;color:#fff}
+.copy-btn.ok{background:#238636;border-color:#3fb950;color:#fff}
+pre{margin:0;padding:14px 16px;overflow-x:auto;color:#e6edf6;font:13.2px/1.58 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4}
+.tok-kw{color:#ff7b72;font-weight:700}
+.tok-bi{color:#39c5cf;font-weight:600}
+.tok-fn{color:#d2a8ff}
+.tok-str{color:#a5d6ff}
+.tok-num{color:#f2cc60}
+.tok-com{color:#6e7681;font-style:italic}
+.tok-op{color:#f778ba;font-weight:700}
+.hidden{display:none!important}
+.empty-state{background:var(--surface);border:1px dashed var(--border);border-radius:16px;padding:36px;text-align:center;color:var(--muted)}
+footer.site-footer{text-align:center;padding:24px 16px 40px;color:var(--muted);font-size:13px}
+footer.site-footer img{width:46px;height:46px;object-fit:contain;margin-bottom:6px;opacity:.9}
+@media(max-width:960px){
+  .layout{grid-template-columns:1fr;padding:16px 14px 48px}
+  .menu-btn{display:inline-flex}
+  aside.sidebar{
+    display:none;position:fixed;left:12px;right:12px;top:66px;z-index:60;max-height:70vh;
+  }
+  aside.sidebar.open{display:block}
+  section.chapter{padding:18px 16px}
+}
+</style>
+</head>
+<body>
+<div id="progress"></div>
+
+<header class="topbar">
+  <button class="btn menu-btn" id="menuBtn" aria-label="Menu">☰</button>
+  <a class="brand" href="#top">
+    <img id="navLogo" src="logo-dark.png" alt="Q'otro Logo">
+    <span>Q'otro</span>
+    <span class="ver-pill">v1.1.0</span>
+  </a>
+  <div class="search-wrap">
+    <span class="search-icon">⌕</span>
+    <input id="searchInput" type="search" placeholder="Search chapters, glyphs, builtins...">
+  </div>
+  <div class="top-actions">
+    <div class="lang-group" role="group" aria-label="Language">
+      <button class="lang-btn" id="btnEn" data-lang="en">EN</button>
+      <button class="lang-btn" id="btnRu" data-lang="ru">RU</button>
+    </div>
+    <button class="btn" id="themeBtn" title="Toggle theme">☀</button>
+    <a class="btn btn-green" href="https://github.com/qetryz-q/qotro/releases/tag/latest" target="_blank" rel="noopener">● Release v1.1.0</a>
+    <a class="btn" id="studioLink" href="https://github.com/qetryz-q/qotro" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</header>
+
+<div class="layout" id="top">
+  <aside class="sidebar" id="sidebar">
+    <div class="side-title" id="sideTitle">Chapters</div>
+    <nav id="tocNav"></nav>
+  </aside>
+
+  <main class="content">
+    <section class="hero" id="hero">
+      <img id="heroLogo" src="logo-dark.png" alt="Q'otro Emblem">
+      <h1 id="heroTitle"></h1>
+      <p id="heroSub"></p>
+      <div class="badges" id="heroBadges"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center">
+        <a class="btn btn-green" href="https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip" target="_blank" rel="noopener" id="dlBtn"></a>
+        <a class="btn" href="#ch-1" id="startBtn"></a>
+        <a class="btn" href="#ch-16" id="projBtn"></a>
+      </div>
+      <div class="glyph-grid" id="glyphGrid"></div>
+    </section>
+
+    <div id="chaptersContainer"></div>
+    <div class="empty-state hidden" id="emptyState"></div>
+
+    <footer class="site-footer">
+      <img id="footerLogo" src="logo-dark.png" alt="Q'otro"><br>
+      <strong id="footerText">Q'otro v1.1.0</strong> — <span id="footerSub">100% Pure C · Zero Python · VM + ARM64 JIT</span>
+    </footer>
+  </main>
+</div>
+
+<script>
+const CHAPTERS = [
+  {
+    id:"ch-1", num:"01",
+    en:{
+      title:"Philosophy, Setup & First Program",
+      html:`<p>Q'otro is an independent, zero-Python programming language written in pure C. Functions are <strong>portals (<code>q'</code>)</strong> with the name at the end, I/O runs over attributed signal channels (<code>~&gt;&gt;</code> / <code>&lt;&lt;~</code>), and execution runs on a Computed Goto VM or native ARM64 JIT with Mark-and-Sweep GC.</p>
+<div class="callout good"><strong>Tip:</strong> Put <code>#!/usr/bin/env qotro</code> on line 1 on Termux/Linux/macOS to run <code>.qo</code> scripts directly.</div>`,
+      code:[
+        {label:"Install (Termux / Linux / macOS)", src:`curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh
+qotro --version
+qotro-studio`},
+        {label:"hello.qo", src:`;; First signal from Q'otro
+name ::= "Traveler"
+~>> <tag: "BOOT", color: "cyan", time: true> "Welcome, \${name}!"`}
+      ]
+    },
+    ru:{
+      title:"Философия, установка и первая программа",
+      html:`<p>Q'otro — независимый язык программирования на чистом C без Python. Функции выглядят как <strong>порталы (<code>q'</code>)</strong> с именем в самом конце, ввод-вывод идёт через атрибутные каналы (<code>~&gt;&gt;</code> / <code>&lt;&lt;~</code>), а код исполняется на байткод-VM или нативном ARM64 JIT со сборщиком мусора.</p>
+<div class="callout good"><strong>Совет:</strong> На Termux/Linux/macOS добавь <code>#!/usr/bin/env qotro</code> в первую строку, чтобы запускать <code>.qo</code> напрямую.</div>`,
+      code:[
+        {label:"Установка (Termux / Linux / macOS)", src:`curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh
+qotro --version
+qotro-studio`},
+        {label:"hello.qo", src:`;; Первый сигнал на Q'otro
+name ::= "Путник"
+~>> <tag: "BOOT", color: "cyan", time: true> "Добро пожаловать, \${name}!"`}
+      ]
+    }
+  },
+  {
+    id:"ch-2", num:"02",
+    en:{
+      title:"Comments, Types & Interpolation",
+      html:`<p>Use <code>;;</code> for line comments and nested <code>;* ... *;</code> for block comments. Core types: <code>int</code>, <code>float</code>, <code>bool</code>, <code>str</code>, <code>nil</code>, <code>arr</code>, <code>tuple</code>, <code>map</code>, <code>fn</code>, and <code>form</code>.</p>`,
+      table:[
+        ["Type","Examples","typeof(v)"],
+        ["Integer","0, 42, -17",'"int"'],
+        ["Float","3.14, -0.5",'"float"'],
+        ["Bool / Nil","true, false, nil",'"bool" / "nil"'],
+        ["String",'"Q\'otro"', '"str"'],
+        ["Collections","[1,2], (1,2), {a:1}",'"arr" / "tuple" / "map"']
+      ],
+      code:[{label:"types.qo", src:`;; Single-line
+;* Nested ;* block *; comment *;
+~>> (typeof(42), typeof(3.14), int("123") + 7)
+lang := "Q'otro"
+ver := 1.1
+~>> "Running \${lang} v\${ver} -> next: \${int(ver) + 1}"`}]
+    },
+    ru:{
+      title:"Комментарии, типы и интерполяция",
+      html:`<p>Однострочные комментарии пишутся через <code>;;</code>, а вложенные многострочные — через <code>;* ... *;</code>. Базовые типы: <code>int</code>, <code>float</code>, <code>bool</code>, <code>str</code>, <code>nil</code>, <code>arr</code>, <code>tuple</code>, <code>map</code>, <code>fn</code> и <code>form</code>.</p>`,
+      table:[
+        ["Тип","Примеры","typeof(v)"],
+        ["Целое","0, 42, -17",'"int"'],
+        ["Дробное","3.14, -0.5",'"float"'],
+        ["Логический / Nil","true, false, nil",'"bool" / "nil"'],
+        ["Строка",'"Q\'otro"', '"str"'],
+        ["Коллекции","[1,2], (1,2), {a:1}",'"arr" / "tuple" / "map"']
+      ],
+      code:[{label:"types.qo", src:`;; Однострочный
+;* Вложенный ;* блочный *; комментарий *;
+~>> (typeof(42), typeof(3.14), int("123") + 7)
+lang := "Q'otro"
+ver := 1.1
+~>> "Работает \${lang} v\${ver} -> след.: \${int(ver) + 1}"`}]
+    }
+  },
+  {
+    id:"ch-3", num:"03",
+    en:{
+      title:"Bindings, Constants & Destructuring",
+      html:`<p>Mutable bindings use <code>:=</code>, immutable constants use <code>::=</code>, and optional static type annotations use <code>name: Type := expr</code>. Destructure tuples and arrays in a single binding.</p>
+<div class="callout warn"><strong>Note:</strong> Constants declared with <code>::=</code> cannot be reassigned.</div>`,
+      code:[{label:"bindings.qo", src:`PI ::= 3.14159265
+radius: float := 4.0
+hp := 100
+hp -= 25
+hp *= 2
+(lat, lon) := (55.75, 37.61)
+(first, second) := ["alpha", "beta"]
+~>> "area=\${PI * radius * radius} hp=\${hp} \${first}/\${second}"`}]
+    },
+    ru:{
+      title:"Переменные, константы и деструктуризация",
+      html:`<p>Изменяемые переменные объявляются через <code>:=</code>, константы — через <code>::=</code>, аннотации типов — через <code>имя: Тип := значение</code>. Кортежи и массивы можно распаковывать сразу.</p>
+<div class="callout warn"><strong>Важно:</strong> Константы <code>::=</code> защищены от переприсваивания.</div>`,
+      code:[{label:"bindings.qo", src:`PI ::= 3.14159265
+radius: float := 4.0
+hp := 100
+hp -= 25
+hp *= 2
+(lat, lon) := (55.75, 37.61)
+(first, second) := ["альфа", "бета"]
+~>> "area=\${PI * radius * radius} hp=\${hp} \${first}/\${second}"`}]
+    }
+  },
+  {
+    id:"ch-4", num:"04",
+    en:{
+      title:"Portal Functions (q')",
+      html:`<p>Parameters and attributes enter on the left, guard arms (<code>| cond =&gt; ^ value</code>) sit inside, and the function name sits <strong>at the end</strong> after <code>=&gt;</code>. Omit <code>=&gt; name</code> for lambdas and closures.</p>`,
+      code:[{label:"portals.qo", src:`q'(n: int) : str {
+    | n < 0  => ^ "negative"
+    | n == 0 => ^ "zero"
+    | _      => ^ "positive"
+} => sign_label
+
+q'(name: str, msg: str = "Signal ok") => "\${msg}, \${name}" => greet
+
+make_adder := q'(base: int) { ^ q'(x: int) => base + x }
+add10 := make_adder(10)
+
+~>> (sign_label(-3), greet("Nova"), add10(32))`}]
+    },
+    ru:{
+      title:"Портальные функции (q')",
+      html:`<p>Параметры и атрибуты входят слева, ветки-стражи (<code>| условие =&gt; ^ значение</code>) находятся внутри, а имя функции стоит <strong>в самом конце</strong> после <code>=&gt;</code>. Если убрать имя, получится анонимная лямбда или замыкание.</p>`,
+      code:[{label:"portals.qo", src:`q'(n: int) : str {
+    | n < 0  => ^ "отрицательное"
+    | n == 0 => ^ "ноль"
+    | _      => ^ "положительное"
+} => sign_label
+
+q'(name: str, msg: str = "Сигнал принят") => "\${msg}, \${name}" => greet
+
+make_adder := q'(base: int) { ^ q'(x: int) => base + x }
+add10 := make_adder(10)
+
+~>> (sign_label(-3), greet("Нова"), add10(32))`}]
+    }
+  },
+  {
+    id:"ch-5", num:"05",
+    en:{
+      title:"Function Attributes (<...>)",
+      html:`<p>Combine declarative attributes directly after <code>q'(...)</code> with commas.</p>`,
+      table:[
+        ["Attribute","Effect"],
+        ["<memo>","Automatic argument-keyed memoization cache"],
+        ["<pure>","Blocks I/O, files, HTTP, rand, sleep & outer mutations (raises fault)"],
+        ["<trace>","Prints live indented call/return traces"],
+        ["<once>","Runs once and caches result forever"],
+        ["<retry: N>","Auto-retries on fault up to N times"],
+        ["<state: x = 0> / <state(...)>","Private persistent memory cells attached to the closure"]
+      ],
+      code:[{label:"attrs.qo", src:`q'(n: int) <memo, pure> {
+    | n <= 1 => ^ n
+    | _      => ^ fib(n - 1) + fib(n - 2)
+} => fib
+
+q'(d: int = 1) <state(total = 0, calls = 0)> {
+    total += d
+    calls += 1
+    ^ (calls, total)
+} => odometer
+
+~>> (fib(35), odometer(10), odometer(5), odometer())`}]
+    },
+    ru:{
+      title:"Атрибуты функций (<...>)",
+      html:`<p>Декларативные суперсилы указываются прямо после <code>q'(...)</code> и свободно комбинируются через запятую.</p>`,
+      table:[
+        ["Атрибут","Эффект"],
+        ["<memo>","Автоматическая мемоизация результатов по аргументам"],
+        ["<pure>","Блокирует I/O, файлы, HTTP, rand, sleep и внешние мутации (бросает fault)"],
+        ["<trace>","Печатает живую трассировку вызовов и возвратов"],
+        ["<once>","Вычисляет тело один раз и кэширует результат навсегда"],
+        ["<retry: N>","Повторяет вызов до N раз при fault"],
+        ["<state: x = 0> / <state(...)>","Приватные ячейки памяти внутри самой функции"]
+      ],
+      code:[{label:"attrs.qo", src:`q'(n: int) <memo, pure> {
+    | n <= 1 => ^ n
+    | _      => ^ fib(n - 1) + fib(n - 2)
+} => fib
+
+q'(d: int = 1) <state(total = 0, calls = 0)> {
+    total += d
+    calls += 1
+    ^ (calls, total)
+} => odometer
+
+~>> (fib(35), odometer(10), odometer(5), odometer())`}]
+    }
+  },
+  {
+    id:"ch-6", num:"06",
+    en:{
+      title:"Signal Channels (~>> and <<~)",
+      html:`<p>Replace boring <code>print()</code> and <code>input()</code> with configurable signal channels.</p>`,
+      table:[
+        ["Channel","Attributes"],
+        ["~>> output","tag, color (red/green/yellow/blue/magenta/cyan/white/gray/bold), end, sep, to (out/err/file:p/file!:p), time, repeat, json, pad"],
+        ["<<~ input","prompt, as (str/int/float), default"]
+      ],
+      code:[{label:"signals.qo", src:`~>> <tag: "OK", color: "green", time: true> "Reactor online"
+~>> <sep: " -> "> ("origin", "orbit", "qotro")
+~>> <json: true> { lang: "Q'otro", version: 1.1 }
+age := <<~ <prompt: "Age: ", as: "int", default: 18>
+~>> "Age = \${age}"`}]
+    },
+    ru:{
+      title:"Сигнальные каналы (~>> и <<~)",
+      html:`<p>Вместо обычных <code>print()</code> и <code>input()</code> используются настраиваемые сигнальные каналы с атрибутами.</p>`,
+      table:[
+        ["Канал","Атрибуты"],
+        ["~>> вывод","tag, color (red/green/yellow/blue/magenta/cyan/white/gray/bold), end, sep, to (out/err/file:p/file!:p), time, repeat, json, pad"],
+        ["<<~ ввод","prompt, as (str/int/float), default"]
+      ],
+      code:[{label:"signals.qo", src:`~>> <tag: "OK", color: "green", time: true> "Реактор онлайн"
+~>> <sep: " -> "> ("земля", "орбита", "qotro")
+~>> <json: true> { lang: "Q'otro", version: 1.1 }
+age := <<~ <prompt: "Возраст: ", as: "int", default: 18>
+~>> "Возраст = \${age}"`}]
+    }
+  },
+  {
+    id:"ch-7", num:"07",
+    en:{
+      title:"Operators, Mesorithm, Ranges & Pipelines",
+      html:`<p>Includes native mesorithm interpolation (<code>~&gt;</code> midpoint, <code>mes</code>, <code>ames</code>), ranges (<code>..</code> / <code>..=</code>), forward pipe <code>|&gt;</code>, reverse apply <code>&lt;|</code>, and left-to-right composition <code>&gt;&gt;</code>.</p>`,
+      code:[{label:"pipes.qo", src:`~>> (10 ~> 20, mes(0, 100, 0.25), ames(0, 100, 75))
+
+q'(x) => x * 2 => dbl
+q'(x) => x + 3 => add3
+transform := dbl >> add3
+
+~>> (5 |> dbl |> add3, add3 <| (dbl <| 5), transform(5))`}]
+    },
+    ru:{
+      title:"Операторы, мезоритм, диапазоны и конвейеры",
+      html:`<p>Встроена интерполяция (<code>~&gt;</code> середина, <code>mes</code>, <code>ames</code>), диапазоны (<code>..</code> / <code>..=</code>), прямой конвейер <code>|&gt;</code>, обратное применение <code>&lt;|</code> и композиция функций <code>&gt;&gt;</code>.</p>`,
+      code:[{label:"pipes.qo", src:`~>> (10 ~> 20, mes(0, 100, 0.25), ames(0, 100, 75))
+
+q'(x) => x * 2 => dbl
+q'(x) => x + 3 => add3
+transform := dbl >> add3
+
+~>> (5 |> dbl |> add3, add3 <| (dbl <| 5), transform(5))`}]
+    }
+  },
+  {
+    id:"ch-8", num:"08",
+    en:{
+      title:"Branches (?), Matching (??) & Orbits (@)",
+      html:`<p><code>??</code> supports literals, OR-patterns (<code>|</code>), ranges, tuple destructuring, guards (<code>?</code>), and wildcard <code>_</code>. Loops (orbits) all start with <code>@</code> and use <code>stop</code> / <code>skip</code>.</p>`,
+      code:[{label:"flow.qo", src:`q'(pt) => ?? pt {
+    | (0, 0)          => "origin"
+    | (x, y) ? x == y => "diagonal (\${x})"
+    | (1 | 2, y)      => "near-axis y=\${y}"
+    | (x, y)          => "(\${x}, \${y})"
+} => describe
+
+~>> [describe((0, 0)), describe((4, 4)), describe((2, 9))]
+
+@ (i, ch) <- "Q'OTRO" {
+    ? i == 1 { skip }
+    ~>> "\${i}:\${ch}"
+}`}]
+    },
+    ru:{
+      title:"Ветвления (?), матчинг (??) и орбиты (@)",
+      html:`<p><code>??</code> поддерживает литералы, ИЛИ-шаблоны (<code>|</code>), диапазоны, деструктуризацию кортежей, стражи (<code>?</code>) и <code>_</code>. Все циклы начинаются с <code>@</code> и управляются через <code>stop</code> / <code>skip</code>.</p>`,
+      code:[{label:"flow.qo", src:`q'(pt) => ?? pt {
+    | (0, 0)          => "центр"
+    | (x, y) ? x == y => "диагональ (\${x})"
+    | (1 | 2, y)      => "у оси y=\${y}"
+    | (x, y)          => "(\${x}, \${y})"
+} => describe
+
+~>> [describe((0, 0)), describe((4, 4)), describe((2, 9))]
+
+@ (i, ch) <- "Q'OTRO" {
+    ? i == 1 { skip }
+    ~>> "\${i}:\${ch}"
+}`}]
+    }
+  },
+  {
+    id:"ch-9", num:"09",
+    en:{
+      title:"Collections & Strings",
+      html:`<p>Arrays, tuples, maps, and first-class higher-order builtins: <code>map</code>, <code>filter</code>, <code>reduce</code>, <code>each</code>, <code>any</code>, <code>all</code>, <code>find</code>, <code>zip</code>, <code>sort</code>. Map helpers: <code>mget</code>, <code>mset</code>, <code>mhas</code>, <code>mdel</code>, <code>mkeys</code>, <code>mvals</code>. String helpers: <code>slen</code>, <code>contains</code>, <code>replace</code>, <code>split</code>, <code>join</code>, <code>substr</code>, <code>index_of</code>, <code>trim</code>, <code>lower</code>, <code>upper</code>.</p>`,
+      code:[{label:"collections.qo", src:`nums := [5, 2, 8, 1, 9, 4]
+sum_sq := nums
+    |> filter(q'(x) => x % 2 == 0)
+    |> map(q'(x) => x * x)
+    |> reduce(0, q'(a, b) => a + b)
+~>> sum_sq ;; 84
+
+m := { name: "Q'otro", ver: 1 }
+mset(m, "jit", true)
+~>> (mget(m, "name"), mkeys(m), upper(join(split("a-b-c", "-"), ":")))`}]
+    },
+    ru:{
+      title:"Коллекции и строки",
+      html:`<p>Массивы, кортежи, словари и функции высшего порядка: <code>map</code>, <code>filter</code>, <code>reduce</code>, <code>each</code>, <code>any</code>, <code>all</code>, <code>find</code>, <code>zip</code>, <code>sort</code>. Для словарей: <code>mget</code>, <code>mset</code>, <code>mhas</code>, <code>mdel</code>, <code>mkeys</code>, <code>mvals</code>. Для строк: <code>slen</code>, <code>contains</code>, <code>replace</code>, <code>split</code>, <code>join</code>, <code>substr</code>, <code>index_of</code>, <code>trim</code>, <code>lower</code>, <code>upper</code>.</p>`,
+      code:[{label:"collections.qo", src:`nums := [5, 2, 8, 1, 9, 4]
+sum_sq := nums
+    |> filter(q'(x) => x % 2 == 0)
+    |> map(q'(x) => x * x)
+    |> reduce(0, q'(a, b) => a + b)
+~>> sum_sq ;; 84
+
+m := { name: "Q'otro", ver: 1 }
+mset(m, "jit", true)
+~>> (mget(m, "name"), mkeys(m), upper(join(split("a-b-c", "-"), ":")))`}]
+    }
+  },
+  {
+    id:"ch-10", num:"10",
+    en:{
+      title:"Forms (Structs) & Methods",
+      html:`<p>Define structured types with default fields via <code>form</code>, and attach methods using <code>::</code> between receiver and parameters.</p>`,
+      code:[{label:"forms.qo", src:`form Vec2 { x: float = 0.0, y: float = 0.0 }
+
+q'(self: Vec2 :: dx: float, dy: float) {
+    self.x += dx
+    self.y += dy
+} => Vec2::translate
+
+q'(self: Vec2) : float => sqrt(self.x * self.x + self.y * self.y) => Vec2::length
+
+v := Vec2(3.0, 4.0)
+v.translate(3.0, 4.0)
+~>> (v.x, v.y, v.length())`}]
+    },
+    ru:{
+      title:"Формы (структуры) и методы",
+      html:`<p>Объявляй структуры с полями по умолчанию через <code>form</code> и прикрепляй методы через разделитель <code>::</code>.</p>`,
+      code:[{label:"forms.qo", src:`form Vec2 { x: float = 0.0, y: float = 0.0 }
+
+q'(self: Vec2 :: dx: float, dy: float) {
+    self.x += dx
+    self.y += dy
+} => Vec2::translate
+
+q'(self: Vec2) : float => sqrt(self.x * self.x + self.y * self.y) => Vec2::length
+
+v := Vec2(3.0, 4.0)
+v.translate(3.0, 4.0)
+~>> (v.x, v.y, v.length())`}]
+    }
+  },
+  {
+    id:"ch-11", num:"11",
+    en:{
+      title:"Structured Errors (guard / trap / fault)",
+      html:`<p>Native unwinding works identically in both the Computed Goto VM and the ARM64 JIT compiler. Purity violations in <code>&lt;pure&gt;</code> functions raise catchable faults too.</p>`,
+      code:[{label:"errors.qo", src:`q'(a: float, b: float) : float {
+    | b == 0.0 => { fault "division by zero" }
+    | _        => ^ a / b
+} => safe_div
+
+guard {
+    ~>> safe_div(10.0, 0.0)
+} trap err {
+    ~>> <tag: "TRAPPED", color: "red"> err
+}`}]
+    },
+    ru:{
+      title:"Обработка ошибок (guard / trap / fault)",
+      html:`<p>Нативная раскрутка стека работает одинаково и в байткод-VM, и в ARM64 JIT. Нарушение чистоты внутри <code>&lt;pure&gt;</code> тоже бросает перехватываемый <code>fault</code>.</p>`,
+      code:[{label:"errors.qo", src:`q'(a: float, b: float) : float {
+    | b == 0.0 => { fault "деление на ноль" }
+    | _        => ^ a / b
+} => safe_div
+
+guard {
+    ~>> safe_div(10.0, 0.0)
+} trap err {
+    ~>> <tag: "TRAPPED", color: "red"> err
+}`}]
+    }
+  },
+  {
+    id:"ch-12", num:"12",
+    en:{
+      title:"True Multithreading & Channels",
+      html:`<p><code>go(fn, ...)</code> launches a real OS thread with its own isolated GC heap and VM/JIT. Communicate safely with FIFO channels: <code>chan()</code>, <code>send</code>, <code>recv</code>, <code>try_recv</code>, <code>close_chan</code>, and <code>await</code>.</p>`,
+      code:[{label:"threads.qo", src:`q'(ch, id: int, n: int) {
+    s := 0
+    @ i <- 1..=n { s += i }
+    send(ch, (id, s))
+    ^ s
+} => worker
+
+ch := chan()
+t1 := go(worker, ch, 1, 1000)
+t2 := go(worker, ch, 2, 2000)
+~>> (await(t1), await(t2), recv(ch), recv(ch))
+close_chan(ch)`}]
+    },
+    ru:{
+      title:"Многопоточность и каналы",
+      html:`<p><code>go(fn, ...)</code> запускает настоящий поток ОС с изолированной кучей GC и собственным VM/JIT. Безопасный обмен данными идёт через FIFO-каналы: <code>chan()</code>, <code>send</code>, <code>recv</code>, <code>try_recv</code>, <code>close_chan</code> и <code>await</code>.</p>`,
+      code:[{label:"threads.qo", src:`q'(ch, id: int, n: int) {
+    s := 0
+    @ i <- 1..=n { s += i }
+    send(ch, (id, s))
+    ^ s
+} => worker
+
+ch := chan()
+t1 := go(worker, ch, 1, 1000)
+t2 := go(worker, ch, 2, 2000)
+~>> (await(t1), await(t2), recv(ch), recv(ch))
+close_chan(ch)`}]
+    }
+  },
+  {
+    id:"ch-13", num:"13",
+    en:{
+      title:"Modules (link) & Standard Library (std/)",
+      html:`<p>Every <code>link</code>ed module is automatically embedded by <code>qotro build</code> into single-binary QVFS executables.</p>`,
+      table:[
+        ["Module","Exports"],
+        ["std/math.qo","PI, TAU, E, PHI, deg2rad, rad2deg, lerp, inv_lerp, remap, smoothstep, gcd, lcm, is_prime, factorial, sum, mean, median, vec2_dot, vec2_dist"],
+        ["std/collections.qo","reverse, unique, flatten, chunk, take, drop, count_by, group_by, range_step, merge_maps, entries, from_entries"],
+        ["std/crypto.qo","fnv1a, djb2, hex_encode, hex_decode, base64_encode, base64_decode, xor_cipher"],
+        ["std/test.qo","assert_eq, assert_true, assert_fault, test_summary"]
+      ],
+      code:[{label:"stdlib.qo", src:`link "std/crypto.qo"
+link "std/test.qo"
+enc := base64_encode("Q'otro v1.1")
+assert_eq("b64", base64_decode(enc), "Q'otro v1.1")
+assert_true("hash", fnv1a("hello") != 0)
+test_summary()`}]
+    },
+    ru:{
+      title:"Модули (link) и стандартная библиотека (std/)",
+      html:`<p>Все модули, подключённые через <code>link</code>, автоматически упаковываются командой <code>qotro build</code> в один исполняемый файл QVFS.</p>`,
+      table:[
+        ["Модуль","Экспорты"],
+        ["std/math.qo","PI, TAU, E, PHI, deg2rad, rad2deg, lerp, inv_lerp, remap, smoothstep, gcd, lcm, is_prime, factorial, sum, mean, median, vec2_dot, vec2_dist"],
+        ["std/collections.qo","reverse, unique, flatten, chunk, take, drop, count_by, group_by, range_step, merge_maps, entries, from_entries"],
+        ["std/crypto.qo","fnv1a, djb2, hex_encode, hex_decode, base64_encode, base64_decode, xor_cipher"],
+        ["std/test.qo","assert_eq, assert_true, assert_fault, test_summary"]
+      ],
+      code:[{label:"stdlib.qo", src:`link "std/crypto.qo"
+link "std/test.qo"
+enc := base64_encode("Q'otro v1.1")
+assert_eq("b64", base64_decode(enc), "Q'otro v1.1")
+assert_true("hash", fnv1a("hello") != 0)
+test_summary()`}]
+    }
+  },
+  {
+    id:"ch-14", num:"14",
+    en:{
+      title:"Batteries: Files, JSON, HTTP, KV DB, GFX & GC",
+      html:`<p>Everything ships directly in pure C (plus dynamic WinHTTP HTTPS on Windows).</p>`,
+      table:[
+        ["Area","Builtins"],
+        ["Files","read_file, write_file, append_file, file_exists, read_bytes, write_bytes, list_dir, mkdir, rm, is_dir"],
+        ["JSON","json_parse, json_stringify, json_esc, json_get, json_num, json_float"],
+        ["HTTP","http_get, http_post, http_req, http_listen, http_accept, http_method, http_path, http_body, http_send, http_send_status"],
+        ["KV DB","kv_open, kv_set, kv_get, kv_has, kv_del, kv_keys"],
+        ["Math & Bits","abs, min, max, clamp, sqrt, sin, cos, tan, atan2, pow, exp, log, floor, ceil, round, rand, bit_and/or/xor/not/shl/shr, ord, chr, str_bytes, bytes_str"],
+        ["2D GFX & Sys","rgb, win_open/poll/clear/rect/circle/line/text/present/save, key_down, mouse_x/y/down, exec, args, env, time_ms, sleep, gc_collect, gc_stats"]
+      ]
+    },
+    ru:{
+      title:"Батарейки: файлы, JSON, HTTP, KV БД, 2D и GC",
+      html:`<p>Всё работает из коробки на чистом C (плюс нативный WinHTTP HTTPS на Windows).</p>`,
+      table:[
+        ["Раздел","Встроенные функции"],
+        ["Файлы","read_file, write_file, append_file, file_exists, read_bytes, write_bytes, list_dir, mkdir, rm, is_dir"],
+        ["JSON","json_parse, json_stringify, json_esc, json_get, json_num, json_float"],
+        ["HTTP","http_get, http_post, http_req, http_listen, http_accept, http_method, http_path, http_body, http_send, http_send_status"],
+        ["KV БД","kv_open, kv_set, kv_get, kv_has, kv_del, kv_keys"],
+        ["Математика и биты","abs, min, max, clamp, sqrt, sin, cos, tan, atan2, pow, exp, log, floor, ceil, round, rand, bit_and/or/xor/not/shl/shr, ord, chr, str_bytes, bytes_str"],
+        ["2D графика и система","rgb, win_open/poll/clear/rect/circle/line/text/present/save, key_down, mouse_x/y/down, exec, args, env, time_ms, sleep, gc_collect, gc_stats"]
+      ]
+    }
+  },
+  {
+    id:"ch-15", num:"15",
+    en:{
+      title:"Tooling & Standalone Deployment",
+      html:`<p>Q'otro includes a compile-time static type checker, a JSON-RPC 2.0 Language Server, dual VM/ARM64 JIT backends, and a single-executable QVFS bundler.</p>`,
+      code:[{label:"CLI commands", src:`qotro check app.qo                             # static type & syntax check
+qotro lsp                                      # built-in JSON-RPC 2.0 LSP server
+qotro --jit bench.qo                           # native ARM64 JIT (aarch64)
+qotro --vm bench.qo                            # portable Computed Goto VM
+qotro build app.qo -o my_app --asset cfg.json  # bundle everything into 1 binary`}]
+    },
+    ru:{
+      title:"Инструменты и сборка в один бинарник",
+      html:`<p>Встроен статический проверщик типов, сервер LSP (JSON-RPC 2.0), два движка (VM и ARM64 JIT) и упаковщик QVFS в один исполняемый файл.</p>`,
+      code:[{label:"Команды CLI", src:`qotro check app.qo                             # проверка типов и синтаксиса
+qotro lsp                                      # встроенный LSP-сервер (JSON-RPC 2.0)
+qotro --jit bench.qo                           # нативный ARM64 JIT (aarch64)
+qotro --vm bench.qo                            # переносимая Computed Goto VM
+qotro build app.qo -o my_app --asset cfg.json  # один автономный бинарник`}]
+    }
+  },
+  {
+    id:"ch-16", num:"16",
+    en:{
+      title:"Three Complete Mini-Projects",
+      html:`<p><strong>Project A:</strong> Parallel prime counter · <strong>Project B:</strong> Task manager with forms, <code>&lt;state&gt;</code> &amp; JSON · <strong>Project C:</strong> Pure-Q'otro JSON Micro-API server.</p>`,
+      code:[
+        {label:"Project A — Parallel Prime Finder", src:`link "std/math.qo"
+q'(ch, lo: int, hi: int) {
+    primes := []
+    @ n <- lo..=hi { ? is_prime(n) { push(primes, n) } }
+    send(ch, (lo, hi, len(primes)))
+    ^ len(primes)
+} => scan_range
+
+ch := chan()
+w1 := go(scan_range, ch, 2, 2500)
+w2 := go(scan_range, ch, 2501, 5000)
+~>> <tag: "PRIMES", color: "green"> "Total: \${await(w1) + await(w2)}"
+~>> [recv(ch), recv(ch)]
+close_chan(ch)`},
+        {label:"Project B — Task Manager", src:`form Task { id: int = 0, title: str = "", done: bool = false }
+q'() <state(seq = 0)> { seq += 1; ^ seq } => next_id
+q'(self: Task) { self.done = true } => Task::complete
+q'(self: Task) : str => ?? self.done { | true => "[x] #\${self.id} \${self.title}" | false => "[ ] #\${self.id} \${self.title}" } => Task::format
+q'(title: str) : Task {
+    | len(trim(title)) == 0 => { fault "empty title" }
+    | _ => ^ Task(next_id(), trim(title), false)
+} => create_task
+
+tasks := [create_task("Ship logo"), create_task("Write guides")]
+tasks[0].complete()
+@ t <- tasks { ~>> t.format() }
+~>> <json: true> tasks`},
+        {label:"Project C — JSON Micro-API Server", src:`srv := http_listen(8080)
+? srv >= 0 {
+    ~>> <tag: "API", color: "cyan"> "http://127.0.0.1:8080"
+    @ {
+        req := http_accept(srv)
+        ? req >= 0 {
+            ?? http_path(req) {
+                | "/ping" => http_send(req, "application/json", json_stringify({ pong: true, ts: time_ms() }))
+                | _       => http_send_status(req, 404, "application/json", json_stringify({ error: "not found" }))
+            }
+        }
+    }
+}`}
+      ]
+    },
+    ru:{
+      title:"Три готовых мини-проекта",
+      html:`<p><strong>Проект A:</strong> параллельный поиск простых чисел · <strong>Проект B:</strong> менеджер задач с формами, <code>&lt;state&gt;</code> и JSON · <strong>Проект C:</strong> JSON Micro-API сервер на чистом Q'otro.</p>`,
+      code:[
+        {label:"Проект A — Параллельный поиск простых", src:`link "std/math.qo"
+q'(ch, lo: int, hi: int) {
+    primes := []
+    @ n <- lo..=hi { ? is_prime(n) { push(primes, n) } }
+    send(ch, (lo, hi, len(primes)))
+    ^ len(primes)
+} => scan_range
+
+ch := chan()
+w1 := go(scan_range, ch, 2, 2500)
+w2 := go(scan_range, ch, 2501, 5000)
+~>> <tag: "PRIMES", color: "green"> "Всего: \${await(w1) + await(w2)}"
+~>> [recv(ch), recv(ch)]
+close_chan(ch)`},
+        {label:"Проект B — Менеджер задач", src:`form Task { id: int = 0, title: str = "", done: bool = false }
+q'() <state(seq = 0)> { seq += 1; ^ seq } => next_id
+q'(self: Task) { self.done = true } => Task::complete
+q'(self: Task) : str => ?? self.done { | true => "[x] #\${self.id} \${self.title}" | false => "[ ] #\${self.id} \${self.title}" } => Task::format
+q'(title: str) : Task {
+    | len(trim(title)) == 0 => { fault "пустое название" }
+    | _ => ^ Task(next_id(), trim(title), false)
+} => create_task
+
+tasks := [create_task("Добавить логотип"), create_task("Написать гайды")]
+tasks[0].complete()
+@ t <- tasks { ~>> t.format() }
+~>> <json: true> tasks`},
+        {label:"Проект C — JSON Micro-API сервер", src:`srv := http_listen(8080)
+? srv >= 0 {
+    ~>> <tag: "API", color: "cyan"> "http://127.0.0.1:8080"
+    @ {
+        req := http_accept(srv)
+        ? req >= 0 {
+            ?? http_path(req) {
+                | "/ping" => http_send(req, "application/json", json_stringify({ pong: true, ts: time_ms() }))
+                | _       => http_send_status(req, 404, "application/json", json_stringify({ error: "not found" }))
+            }
+        }
+    }
+}`}
+      ]
+    }
+  }
+];
+
+const UI_TEXT = {
+  en:{
+    sideTitle:"Chapters",
+    searchPh:"Search chapters, glyphs, builtins...",
+    heroTitle:"Q'otro v1.1 Interactive Guide",
+    heroSub:"Master alien-geometric portal functions (q'), attributed signal I/O, pattern matching, true OS-thread channels, static type checking, LSP, and standalone QVFS builds.",
+    badges:[
+      ["Release v1.1.0","green"],
+      ["100% Pure C · Zero Python","cyan"],
+      ["VM + ARM64 JIT","purple"],
+      ["82/82 Tests Passing","green"]
+    ],
+    dl:"⬇ Download Windows ZIP",
+    start:"Start Reading →",
+    proj:"Jump to Mini-Projects",
+    copy:"Copy",
+    copied:"Copied!",
+    empty:"No chapters match your search.",
+    footerSub:"100% Pure C · Zero Python · VM + ARM64 JIT",
+    studioLabel:"Open Studio",
+    glyphs:[
+      ["q'(...) => name","Portal function with name at the end"],
+      ["~>> / <<~","Attributed signal output & input"],
+      ["? / ?! / !","Branching with short-circuit logic"],
+      ["?? { | ... }","Pattern matching with guards & tuples"],
+      ["@ / <-","Orbits (loops) over ranges, arrays, maps"],
+      ["|> / <| / >>","Pipes and left-to-right composition"]
+    ]
+  },
+  ru:{
+    sideTitle:"Главы",
+    searchPh:"Поиск по главам, глифам, функциям...",
+    heroTitle:"Интерактивный гайд по Q'otro v1.1",
+    heroSub:"Освой портальные функции (q'), атрибутный ввод-вывод, сопоставление с образцом, многопоточность с каналами, статическую проверку типов, LSP и сборку в один бинарник.",
+    badges:[
+      ["Релиз v1.1.0","green"],
+      ["100% Чистый C · Без Python","cyan"],
+      ["VM + ARM64 JIT","purple"],
+      ["82/82 тестов пройдено","green"]
+    ],
+    dl:"⬇ Скачать Windows ZIP",
+    start:"Начать чтение →",
+    proj:"К мини-проектам",
+    copy:"Копировать",
+    copied:"Скопировано!",
+    empty:"Ничего не найдено по вашему запросу.",
+    footerSub:"100% Чистый C · Без Python · VM + ARM64 JIT",
+    studioLabel:"Открыть Studio",
+    glyphs:[
+      ["q'(...) => имя","Портальная функция с именем в конце"],
+      ["~>> / <<~","Сигнальный вывод и ввод с атрибутами"],
+      ["? / ?! / !","Ветвления с && и ||"],
+      ["?? { | ... }","Сопоставление с образцом и стражами"],
+      ["@ / <-","Орбиты (циклы) по диапазонам и картам"],
+      ["|> / <| / >>","Конвейеры и композиция функций"]
+    ]
+  }
+};
+
+const KEYWORDS = new Set(["form","guard","trap","fault","link","stop","skip","true","false","nil","memo","pure","trace","once","retry","state"]);
+const BUILTINS = new Set([
+  "typeof","str","int","float","bool","abs","min","max","clamp","sqrt","sin","cos","tan","atan2","pow","exp","log","floor","ceil","round","mes","ames","rand",
+  "len","push","pop","slice","range","map","filter","reduce","each","any","all","find","zip","sort",
+  "mget","mset","mhas","mdel","mkeys","mvals","slen","contains","replace","split","join","substr","index_of","trim","lower","upper",
+  "json_parse","json_stringify","json_esc","json_get","json_num","json_float",
+  "read_file","write_file","append_file","file_exists","read_bytes","write_bytes","list_dir","mkdir","rm","is_dir",
+  "http_get","http_post","http_req","http_listen","http_accept","http_method","http_path","http_body","http_send","http_send_status",
+  "kv_open","kv_set","kv_get","kv_has","kv_del","kv_keys",
+  "rgb","win_open","win_poll","win_clear","win_color","win_pixel","win_rect","win_circle","win_line","win_text","win_present","win_save",
+  "key_down","mouse_x","mouse_y","mouse_down","app_window","exec","spawn","task_done","task_wait",
+  "go","await","chan","send","recv","try_recv","close_chan","args","env","time_ms","sleep","gc_collect","gc_stats",
+  "bit_and","bit_or","bit_xor","bit_not","bit_shl","bit_shr","ord","chr","str_bytes","bytes_str",
+  "is_prime","gcd","lcm","factorial","base64_encode","base64_decode","fnv1a","assert_eq","assert_true","assert_fault","test_summary"
+]);
+
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+const TOKEN_RE = /(;;[^\n]*|;\*[\s\S]*?\*;)|("(?:\\.|[^"\\])*")|(q'|~>>|<<~|::=|:=|::|=>|~>|\|>|<\||>>|<-|\?\?|\?!|\.\.=|\.\.|&&|\|\||==|!=|<=|>=|\+=|-=|\*=|\/=|%=|[+\-*/%<>?!@^|]=?)|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+function highlight(src){
+  let out = "", last = 0, m;
+  TOKEN_RE.lastIndex = 0;
+  while((m = TOKEN_RE.exec(src)) !== null){
+    if(m.index > last) out += esc(src.slice(last, m.index));
+    const t = m[0];
+    if(m[1]) out += '<span class="tok-com">'+esc(t)+'</span>';
+    else if(m[2]) out += '<span class="tok-str">'+esc(t)+'</span>';
+    else if(m[3]) out += '<span class="tok-op">'+esc(t)+'</span>';
+    else if(m[4]) out += '<span class="tok-num">'+esc(t)+'</span>';
+    else if(m[5]){
+      if(KEYWORDS.has(t)) out += '<span class="tok-kw">'+esc(t)+'</span>';
+      else if(BUILTINS.has(t)) out += '<span class="tok-bi">'+esc(t)+'</span>';
+      else if(src[TOKEN_RE.lastIndex] === "(") out += '<span class="tok-fn">'+esc(t)+'</span>';
+      else out += esc(t);
+    }
+    last = TOKEN_RE.lastIndex;
+  }
+  return out + esc(src.slice(last));
+}
+
+let lang = localStorage.getItem("qotro_guide_lang") || ((navigator.language||"").startsWith("ru") ? "ru" : "en");
+let theme = localStorage.getItem("qotro_guide_theme") || "dark";
+
+function applyLogos(){
+  const src = theme === "dark" ? "logo-dark.png" : "logo.png";
+  document.getElementById("navLogo").src = src;
+  document.getElementById("heroLogo").src = src;
+  document.getElementById("footerLogo").src = src;
+  document.getElementById("favicon").href = src;
+  document.getElementById("themeBtn").textContent = theme === "dark" ? "☀" : "☾";
+}
+
+function setTheme(t){
+  theme = t;
+  document.documentElement.setAttribute("data-theme", t);
+  localStorage.setItem("qotro_guide_theme", t);
+  applyLogos();
+}
+
+function render(){
+  const ui = UI_TEXT[lang];
+  document.documentElement.lang = lang;
+  document.getElementById("btnEn").classList.toggle("active", lang === "en");
+  document.getElementById("btnRu").classList.toggle("active", lang === "ru");
+  document.getElementById("sideTitle").textContent = ui.sideTitle;
+  document.getElementById("searchInput").placeholder = ui.searchPh;
+  document.getElementById("heroTitle").textContent = ui.heroTitle;
+  document.getElementById("heroSub").textContent = ui.heroSub;
+  document.getElementById("dlBtn").textContent = ui.dl;
+  document.getElementById("startBtn").textContent = ui.start;
+  document.getElementById("projBtn").textContent = ui.proj;
+  document.getElementById("footerSub").textContent = ui.footerSub;
+  document.getElementById("emptyState").textContent = ui.empty;
+
+  const studioLink = document.getElementById("studioLink");
+  if(location.protocol.startsWith("http") && (location.hostname === "127.0.0.1" || location.hostname === "localhost")){
+    studioLink.href = "/";
+    studioLink.removeAttribute("target");
+    studioLink.textContent = ui.studioLabel;
+  }
+
+  document.getElementById("heroBadges").innerHTML = ui.badges.map(([label, cls]) => `<span class="badge ${cls}">${esc(label)}</span>`).join("");
+  document.getElementById("glyphGrid").innerHTML = ui.glyphs.map(([sym, desc]) =>
+    `<div class="glyph-card"><div class="glyph-sym">${esc(sym)}</div><div class="glyph-desc">${esc(desc)}</div></div>`
+  ).join("");
+
+  const toc = document.getElementById("tocNav");
+  const cont = document.getElementById("chaptersContainer");
+  toc.innerHTML = "";
+  cont.innerHTML = "";
+
+  CHAPTERS.forEach(ch => {
+    const d = ch[lang];
+    const link = document.createElement("a");
+    link.className = "nav-link";
+    link.href = "#" + ch.id;
+    link.dataset.id = ch.id;
+    link.innerHTML = `<span class="nav-num">${ch.num}</span><span>${esc(d.title)}</span>`;
+    link.onclick = () => document.getElementById("sidebar").classList.remove("open");
+    toc.appendChild(link);
+
+    const sec = document.createElement("section");
+    sec.className = "chapter";
+    sec.id = ch.id;
+    let tblHtml = "";
+    if(d.table){
+      const [head, ...rows] = d.table;
+      tblHtml = `<div class="table-wrap"><table><thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${
+        rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join("")}</tr>`).join("")
+      }</tbody></table></div>`;
+    }
+    let codeHtml = "";
+    if(d.code){
+      codeHtml = d.code.map((cb, idx) => `
+        <div class="code-box">
+          <div class="code-bar"><span>${esc(cb.label)}</span><button class="copy-btn" data-ch="${ch.id}" data-idx="${idx}">${esc(ui.copy)}</button></div>
+          <pre><code>${highlight(cb.src)}</code></pre>
+        </div>`).join("");
+    }
+    sec.innerHTML = `
+      <div class="ch-head"><div class="ch-num">${ch.num}</div><h2>${esc(d.title)}</h2></div>
+      <div class="ch-body">${d.html}${tblHtml}${codeHtml}</div>`;
+    cont.appendChild(sec);
+  });
+
+  cont.querySelectorAll(".copy-btn").forEach(btn => {
+    btn.onclick = () => {
+      const ch = CHAPTERS.find(c => c.id === btn.dataset.ch);
+      const src = ch[lang].code[Number(btn.dataset.idx)].src;
+      navigator.clipboard?.writeText(src).catch(()=>{});
+      btn.textContent = ui.copied;
+      btn.classList.add("ok");
+      setTimeout(()=>{ btn.textContent = ui.copy; btn.classList.remove("ok"); }, 1400);
+    };
+  });
+
+  applyFilter();
+  observeSections();
+}
+
+function applyFilter(){
+  const q = document.getElementById("searchInput").value.trim().toLowerCase();
+  let visible = 0;
+  CHAPTERS.forEach(ch => {
+    const sec = document.getElementById(ch.id);
+    const nav = document.querySelector(`.nav-link[data-id="${ch.id}"]`);
+    const match = !q || sec.textContent.toLowerCase().includes(q);
+    sec.classList.toggle("hidden", !match);
+    if(nav) nav.classList.toggle("hidden", !match);
+    if(match) visible++;
+  });
+  document.getElementById("emptyState").classList.toggle("hidden", visible > 0);
+}
+
+let observer;
+function observeSections(){
+  if(observer) observer.disconnect();
+  observer = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if(e.isIntersecting){
+        document.querySelectorAll(".nav-link").forEach(a => a.classList.toggle("active", a.dataset.id === e.target.id));
+      }
+    });
+  }, { rootMargin:"-18% 0px -70% 0px" });
+  document.querySelectorAll("section.chapter").forEach(s => observer.observe(s));
+}
+
+document.getElementById("btnEn").onclick = () => { lang = "en"; localStorage.setItem("qotro_guide_lang", "en"); render(); };
+document.getElementById("btnRu").onclick = () => { lang = "ru"; localStorage.setItem("qotro_guide_lang", "ru"); render(); };
+document.getElementById("themeBtn").onclick = () => setTheme(theme === "dark" ? "light" : "dark");
+document.getElementById("searchInput").addEventListener("input", applyFilter);
+document.getElementById("menuBtn").onclick = () => document.getElementById("sidebar").classList.toggle("open");
+window.addEventListener("scroll", () => {
+  const h = document.documentElement;
+  const max = h.scrollHeight - h.clientHeight;
+  document.getElementById("progress").style.width = max > 0 ? ((h.scrollTop / max) * 100) + "%" : "0%";
+});
+
+setTheme(theme);
+render();
+</script>
+</body>
+</html>
