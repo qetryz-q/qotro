@@ -8,7 +8,7 @@
 
 # Q'otro
 
-**An alien-geometric, standalone programming language written in 100% pure C.**<br>
+**An transcendental, standalone programming language written in 100% pure C.**<br>
 Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Goto VM + Native ARM64 JIT · True Multithreading · Static Type Checker · Built-in LSP · Zero Python.
 
 <p>
