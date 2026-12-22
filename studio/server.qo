@@ -1,7 +1,13 @@
 # Q'otro Studio web server written in pure Q'otro (zero Python!)
 fn run_one(flag: str) {
     t0 = time_ms()
-    out_s = exec("timeout 5 qotro " + flag + " .studio_tmp.qo < .studio_in.txt 2>&1")
+    is_win = env("OS") == "Windows_NT"
+    out_s = ""
+    if is_win {
+        out_s = exec("qotro.exe " + flag + " .studio_tmp.qo < .studio_in.txt 2>&1")
+    } else {
+        out_s = exec("timeout 5 qotro " + flag + " .studio_tmp.qo < .studio_in.txt 2>&1")
+    }
     ms = time_ms() - t0
     return "{\"stdout\":\"" + json_esc(out_s) + "\",\"stderr\":\"\",\"code\":0,\"ms\":" + ms + "}"
 }

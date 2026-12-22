@@ -16,6 +16,14 @@ Update to the latest version:
 qotro update
 ```
 
+
+### Windows (Portable — No Install or Admin Rights)
+
+Download the prebuilt standalone binary or full Studio bundle from [GitHub Releases](https://github.com/qetryz-q/qotro/releases/latest):
+
+- `qotro.exe` — single standalone executable (run `qotro.exe app.qo` or double-click for REPL)
+- `qotro-windows.zip` — includes `qotro.exe`, examples, and `qotro-studio.bat` (double-click to launch Q'otro Studio)
+
 ## Usage
 
 ```sh

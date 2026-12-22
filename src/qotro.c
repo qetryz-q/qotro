@@ -3,10 +3,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <ctype.h>
 #include <stdint.h>
 #include <time.h>
+#include <setjmp.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#define popen _popen
+#define pclose _pclose
+#define strncasecmp _strnicmp
+#define q_close_sock closesocket
+typedef SOCKET q_sock_t;
+#define Q_BAD_SOCK INVALID_SOCKET
+#else
+#include <strings.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <sys/wait.h>
@@ -14,9 +27,12 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
-#include <setjmp.h>
+#define q_close_sock close
+typedef int q_sock_t;
+#define Q_BAD_SOCK (-1)
+#endif
 
-#define QOTRO_VERSION "0.6.0"
+#define QOTRO_VERSION "0.6.1"
 
 /* ===== LEXER ===== */
 
@@ -221,9 +237,13 @@ static int64_t q_start_ms = 0;
 static int q_rng_init = 0;
 
 static int64_t raw_time_ms(void) {
+#ifdef _WIN32
+    return (int64_t)GetTickCount64();
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000LL);
+#endif
 }
 
 static int q_arr_new(int n) {
@@ -547,6 +567,33 @@ static int q_json_get(int jid, int kid) {
     return q_str_new(cur_p, (int)(end - cur_p));
 }
 
+static int q_exec(int cid);
+
+#ifdef _WIN32
+static int q_http_get(int uid) {
+    const char *url = q_cstr(uid);
+    size_t sz = strlen(url) + 64;
+    char *cmd = malloc(sz);
+    snprintf(cmd, sz, "curl.exe -fsSL --max-time 10 \"%s\"", url);
+    int id = q_exec(q_str_new(cmd, (int)strlen(cmd)));
+    free(cmd);
+    return id;
+}
+
+static int q_http_post(int uid, int bid) {
+    const char *url = q_cstr(uid);
+    const char *body = q_cstr(bid);
+    FILE *tf = fopen(".qotro_post_tmp.json", "wb");
+    if (tf) { fwrite(body, 1, strlen(body), tf); fclose(tf); }
+    size_t sz = strlen(url) + 160;
+    char *cmd = malloc(sz);
+    snprintf(cmd, sz, "curl.exe -fsSL --max-time 10 -X POST -H \"Content-Type: application/json\" --data-binary @.qotro_post_tmp.json \"%s\"", url);
+    int id = q_exec(q_str_new(cmd, (int)strlen(cmd)));
+    remove(".qotro_post_tmp.json");
+    free(cmd);
+    return id;
+}
+#else
 static int q_http_get(int uid) {
     int fd[2];
     if (pipe(fd) != 0) return q_str_new("", 0);
@@ -611,6 +658,8 @@ static int q_http_post(int uid, int bid) {
     return id;
 }
 
+#endif
+
 static int q_exec(int cid) {
     FILE *p = popen(q_cstr(cid), "r");
     if (!p) return q_str_new("", 0);
@@ -650,37 +699,54 @@ static int q_json_esc(int sid) {
     return id;
 }
 
+#define MAX_SRVS 32
+static q_sock_t q_srvs[MAX_SRVS];
+static int q_srv_count = 0;
+
 #define MAX_REQS 64
-typedef struct { int fd; int method; int path; int body; } QReq;
+typedef struct { q_sock_t fd; int open; int method; int path; int body; } QReq;
 static QReq q_reqs[MAX_REQS];
 static int q_req_cur = 0;
 
 static int q_http_listen(int port) {
+#ifdef _WIN32
+    static int wsa_init = 0;
+    if (!wsa_init) { WSADATA wsa; WSAStartup(MAKEWORD(2, 2), &wsa); wsa_init = 1; }
+#else
     signal(SIGPIPE, SIG_IGN);
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) return -1;
+#endif
+    if (q_srv_count >= MAX_SRVS) return -1;
+    q_sock_t fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd == Q_BAD_SOCK) return -1;
     int opt = 1;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&opt, sizeof(opt));
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = htons((uint16_t)port);
-    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) { close(fd); return -1; }
-    if (listen(fd, 16) < 0) { close(fd); return -1; }
-    return fd;
+    if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) { q_close_sock(fd); return -1; }
+    if (listen(fd, 16) < 0) { q_close_sock(fd); return -1; }
+    int sid = q_srv_count++;
+    q_srvs[sid] = fd;
+    return sid;
 }
 
-static int q_http_accept(int srv_fd) {
-    int cfd = accept(srv_fd, NULL, NULL);
-    if (cfd < 0) return -1;
+static int q_http_accept(int sid) {
+    if (sid < 0 || sid >= q_srv_count) return -1;
+    q_sock_t cfd = accept(q_srvs[sid], NULL, NULL);
+    if (cfd == Q_BAD_SOCK) return -1;
     size_t cap = 8192, len = 0;
     char *buf = malloc(cap);
     size_t hdr_end = 0;
     long content_len = 0;
     while (1) {
         if (len + 2048 > cap) { cap *= 2; buf = realloc(buf, cap); }
+#ifdef _WIN32
+        int n = recv(cfd, buf + len, (int)(cap - len - 1), 0);
+#else
         ssize_t n = recv(cfd, buf + len, cap - len - 1, 0);
+#endif
         if (n <= 0) break;
         len += (size_t)n;
         buf[len] = '\0';
@@ -709,6 +775,7 @@ static int q_http_accept(int srv_fd) {
     int rid = q_req_cur;
     q_req_cur = (q_req_cur + 1) % MAX_REQS;
     q_reqs[rid].fd = cfd;
+    q_reqs[rid].open = 1;
     q_reqs[rid].method = q_str_new(m_buf, (int)strlen(m_buf));
     q_reqs[rid].path = q_str_new(p_buf, (int)strlen(p_buf));
     if (hdr_end && len > hdr_end)
@@ -733,8 +800,8 @@ static const char *http_status_text(int status) {
 }
 
 static int q_http_send_status(int rid, int status, int ctype_id, int body_id) {
-    if (rid < 0 || rid >= MAX_REQS || q_reqs[rid].fd < 0) return -1;
-    int fd = q_reqs[rid].fd;
+    if (rid < 0 || rid >= MAX_REQS || !q_reqs[rid].open) return -1;
+    q_sock_t fd = q_reqs[rid].fd;
     const char *ct = q_cstr(ctype_id);
     const char *body = q_cstr(body_id);
     int blen = q_slen(body_id);
@@ -744,18 +811,26 @@ static int q_http_send_status(int rid, int status, int ctype_id, int body_id) {
         status, http_status_text(status), ct, blen);
     size_t sent = 0;
     while (sent < (size_t)hlen) {
+#ifdef _WIN32
+        int n = send(fd, hdr + sent, (int)((size_t)hlen - sent), 0);
+#else
         ssize_t n = send(fd, hdr + sent, (size_t)hlen - sent, 0);
+#endif
         if (n <= 0) break;
         sent += (size_t)n;
     }
     sent = 0;
     while (sent < (size_t)blen) {
+#ifdef _WIN32
+        int n = send(fd, body + sent, (int)((size_t)blen - sent), 0);
+#else
         ssize_t n = send(fd, body + sent, (size_t)blen - sent, 0);
+#endif
         if (n <= 0) break;
         sent += (size_t)n;
     }
-    close(fd);
-    q_reqs[rid].fd = -1;
+    q_close_sock(fd);
+    q_reqs[rid].open = 0;
     return blen;
 }
 
@@ -768,8 +843,12 @@ static int q_builtin(int id, int a, int b, int c, int d) {
         case BI_TIME_MS: return (int)(raw_time_ms() - q_start_ms);
         case BI_SLEEP: {
             if (a > 0) {
+#ifdef _WIN32
+                Sleep((DWORD)a);
+#else
                 struct timespec ts = { a / 1000, (long)(a % 1000) * 1000000L };
                 nanosleep(&ts, NULL);
+#endif
             }
             return 0;
         }
@@ -2057,18 +2136,28 @@ static int run_repl(void) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+#endif
     q_start_ms = raw_time_ms();
     if (argc >= 2 && (!strcmp(argv[1], "--version") || !strcmp(argv[1], "-v"))) {
 #if defined(__aarch64__)
         printf("Q'otro %s (aarch64 JIT)\n", QOTRO_VERSION);
+#elif defined(_WIN32)
+        printf("Q'otro %s (Windows VM)\n", QOTRO_VERSION);
 #else
         printf("Q'otro %s (VM)\n", QOTRO_VERSION);
 #endif
         return 0;
     }
     if (argc >= 2 && !strcmp(argv[1], "update")) {
+#ifdef _WIN32
+        printf("Download the latest qotro.exe from:\nhttps://github.com/qetryz-q/qotro/releases/latest\n");
+        return 0;
+#else
         printf("Updating Q'otro from GitHub...\n");
         return system("curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh");
+#endif
     }
     if (argc == 1 || (argc == 2 && !strcmp(argv[1], "--repl"))) {
         return run_repl();
@@ -2090,6 +2179,8 @@ int main(int argc, char **argv) {
         g_script_argv = &argv[path_idx + 1];
     }
     const char *slash = strrchr(path, '/');
+    const char *bslash = strrchr(path, '\\');
+    if (bslash && (!slash || bslash > slash)) slash = bslash;
     if (slash) {
         size_t dl = (size_t)(slash - path);
         if (dl >= sizeof(cur_dir)) dl = sizeof(cur_dir) - 1;

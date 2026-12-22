@@ -1,0 +1,75 @@
+name: Build Windows Release
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build standalone qotro.exe
+        shell: pwsh
+        run: |
+          gcc -O3 -Wall -Wextra -static src/qotro.c -o qotro.exe -lws2_32
+          .\qotro.exe --version
+
+      - name: Smoke test on Windows
+        shell: pwsh
+        run: |
+          @'
+          out mes(10, 20, 0.3)
+          out 10 ~> 20
+          out ames(10, 20, 13)
+          m = map()
+          m["os"] = env("OS")
+          out m["os"]
+          for x in [1.5, 2.5] { out x }
+          '@ | Set-Content -Encoding UTF8 win_smoke.qo
+          .\qotro.exe win_smoke.qo
+          Remove-Item win_smoke.qo
+
+      - name: Package qotro-windows.zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item qotro.exe dist/
+          Copy-Item -Recurse studio dist/
+          Copy-Item -Recurse examples dist/
+          Copy-Item README.md dist/
+          @'
+          @echo off
+          cd /d "%~dp0"
+          start "" http://127.0.0.1:8765
+          qotro.exe studio\server.qo
+          pause
+          '@ | Set-Content -Encoding ASCII dist/qotro-studio.bat
+          Compress-Archive -Path dist/* -DestinationPath qotro-windows.zip -Force
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qotro-windows
+          path: |
+            qotro.exe
+            qotro-windows.zip
+
+      - name: Publish to latest GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "latest"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag qotro.exe qotro-windows.zip --title "Q'otro Latest (Windows)" --notes "Standalone Windows builds (no installation or admin rights required)."
+          } else {
+            gh release upload $tag qotro.exe qotro-windows.zip --clobber
+          }
