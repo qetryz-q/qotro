@@ -1,0 +1,41 @@
+%YAML 1.2
+---
+name: Q'otro
+file_extensions: [qo]
+scope: source.qotro
+
+contexts:
+  main:
+    - match: '#.*$'
+      scope: comment.line.number-sign.qotro
+    - match: '"'
+      scope: punctuation.definition.string.begin.qotro
+      push: string
+    - match: '\b\d+\.\d+\b'
+      scope: constant.numeric.float.qotro
+    - match: '\b\d+\b'
+      scope: constant.numeric.integer.qotro
+    - match: '\b(true|false)\b'
+      scope: constant.language.boolean.qotro
+    - match: '\b(if|else|loop|for|in|break|continue|fn|return|import|out)\b'
+      scope: keyword.control.qotro
+    - match: '\b(and|or|not)\b'
+      scope: keyword.operator.logical.qotro
+    - match: '\b(int|float|str|arr|map)\b'
+      scope: storage.type.qotro
+    - match: '\b(mes|ames|len|push|cat|num|fnum|slen|contains|replace|split|read_file|write_file|file_exists|json_get|json_num|json_float|json_esc|http_get|http_post|http_listen|http_accept|http_method|http_path|http_body|http_send|http_send_status|mget|mset|mhas|mdel|mlen|mkeys|args|env|exec|mem_mark|mem_reset|time_ms|sleep|rand|abs|min|max|clamp|sqrt)\b'
+      scope: support.function.builtin.qotro
+    - match: '(\|>|~>|==|!=|<=|>=|[+\-*/%=<>])'
+      scope: keyword.operator.qotro
+    - match: '\b([A-Za-z_][A-Za-z0-9_]*)\s*(?=\()'
+      captures:
+        1: entity.name.function.qotro
+
+  string:
+    - match: '\\.'
+      scope: constant.character.escape.qotro
+    - match: '"'
+      scope: punctuation.definition.string.end.qotro
+      pop: true
+    - match: '[^"\\]+'
+      scope: string.quoted.double.qotro

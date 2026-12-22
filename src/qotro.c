@@ -38,7 +38,7 @@ typedef int q_sock_t;
 #define Q_BAD_SOCK (-1)
 #endif
 
-#define QOTRO_VERSION "0.6.2"
+#define QOTRO_VERSION "0.6.3"
 
 /* ===== LEXER ===== */
 
@@ -2212,8 +2212,32 @@ static int run_win_update(const char *local_zip) {
         "    New-Item -ItemType Directory -Force -Path $vs, $vc | Out-Null\r\n"
         "    Copy-Item -Recurse \"$d\\editors\\vscode\\*\" $vs -Force\r\n"
         "    Copy-Item -Recurse \"$d\\editors\\vscode\\*\" $vc -Force\r\n"
-        "    Write-Host 'Updated Visual Studio and VS Code syntax highlighting.'\r\n"
+        "    if (Test-Path \"$env:USERPROFILE\\.cursor\") {\r\n"
+        "        $cu = \"$env:USERPROFILE\\.cursor\\extensions\\qotro\"\r\n"
+        "        New-Item -ItemType Directory -Force -Path $cu | Out-Null\r\n"
+        "        Copy-Item -Recurse \"$d\\editors\\vscode\\*\" $cu -Force\r\n"
+        "    }\r\n"
+        "    if (Test-Path \"$env:USERPROFILE\\.vscode-oss\") {\r\n"
+        "        $vo = \"$env:USERPROFILE\\.vscode-oss\\extensions\\qotro\"\r\n"
+        "        New-Item -ItemType Directory -Force -Path $vo | Out-Null\r\n"
+        "        Copy-Item -Recurse \"$d\\editors\\vscode\\*\" $vo -Force\r\n"
+        "    }\r\n"
         "}\r\n"
+        "if (Test-Path \"$d\\editors\\notepadpp\\qotro.xml\") {\r\n"
+        "    $np = \"$env:APPDATA\\Notepad++\\userDefineLangs\"\r\n"
+        "    New-Item -ItemType Directory -Force -Path $np | Out-Null\r\n"
+        "    Copy-Item \"$d\\editors\\notepadpp\\qotro.xml\" $np -Force\r\n"
+        "}\r\n"
+        "if (Test-Path \"$d\\editors\\sublime\\Qotro.sublime-syntax\") {\r\n"
+        "    foreach ($st in @(\"$env:APPDATA\\Sublime Text\", \"$env:APPDATA\\Sublime Text 3\")) {\r\n"
+        "        if (Test-Path $st) {\r\n"
+        "            $su = \"$st\\Packages\\User\"\r\n"
+        "            New-Item -ItemType Directory -Force -Path $su | Out-Null\r\n"
+        "            Copy-Item \"$d\\editors\\sublime\\Qotro.sublime-syntax\" $su -Force\r\n"
+        "        }\r\n"
+        "    }\r\n"
+        "}\r\n"
+        "Write-Host 'Updated editor syntax highlighting (Visual Studio, VS Code, Notepad++, Sublime).'\r\n"
         "& \"$d\\qotro.exe\" --version\r\n";
     fwrite(ps_script, 1, strlen(ps_script), f);
     fclose(f);
