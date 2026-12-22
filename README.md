@@ -16,22 +16,21 @@ Update to the latest version:
 qotro update
 ```
 
-
 ### Windows (PowerShell One-Liner — No Admin Rights)
 
-Install `qotro` and `qotro-studio` into your user `PATH`:
+Installs or updates `qotro`, `qotro-studio`, user `PATH`, and automatic syntax highlighting for **Visual Studio** and **VS Code**:
 
 ```powershell
-$d="$env:LOCALAPPDATA\qotro"; mkdir $d -Force | Out-Null; curl.exe -kfsSL https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip -o "$d\q.zip"; Expand-Archive "$d\q.zip" $d -Force; rm "$d\q.zip"; $p=[Environment]::GetEnvironmentVariable("Path","User"); if($p -notlike "*$d*"){[Environment]::SetEnvironmentVariable("Path","$p;$d","User")}; $env:Path+=";$d"; qotro --version
+$d="$env:LOCALAPPDATA\qotro"; mkdir $d -Force | Out-Null; curl.exe -kfsSL https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip -o "$d\q.zip"; Expand-Archive "$d\q.zip" $d -Force; rm "$d\q.zip"; $p=[Environment]::GetEnvironmentVariable("Path","User"); if($p -notlike "*$d*"){[Environment]::SetEnvironmentVariable("Path","$p;$d","User")}; $env:Path+=";$d"; $vs="$env:USERPROFILE\.vs\Extensions\qotro"; $vc="$env:USERPROFILE\.vscode\extensions\qotro"; mkdir $vs,$vc -Force | Out-Null; cp -Recurse "$d\editors\vscode\*" $vs -Force; cp -Recurse "$d\editors\vscode\*" $vc -Force; qotro --version
 ```
 
-Or download manually from [GitHub Releases](https://github.com/qetryz-q/qotro/releases/latest) (`qotro.exe` or `qotro-windows.zip`).
-
-If `curl.exe` is blocked by a firewall, download `qotro-windows.zip` from [GitHub Releases](https://github.com/qetryz-q/qotro/releases/latest) in your browser and run in PowerShell:
+If `curl.exe` is blocked by a firewall or proxy, download `qotro-windows.zip` in your browser from [GitHub Releases](https://github.com/qetryz-q/qotro/releases/latest) and run:
 
 ```powershell
-$d="$env:LOCALAPPDATA\qotro"; mkdir $d -Force | Out-Null; Expand-Archive "$env:USERPROFILE\Downloads\qotro-windows.zip" $d -Force; $p=[Environment]::GetEnvironmentVariable("Path","User"); if($p -notlike "*$d*"){[Environment]::SetEnvironmentVariable("Path","$p;$d","User")}; $env:Path+=";$d"; qotro --version
+$d="$env:LOCALAPPDATA\qotro"; mkdir $d -Force | Out-Null; Expand-Archive "$env:USERPROFILE\Downloads\qotro-windows.zip" $d -Force; $p=[Environment]::GetEnvironmentVariable("Path","User"); if($p -notlike "*$d*"){[Environment]::SetEnvironmentVariable("Path","$p;$d","User")}; $env:Path+=";$d"; $vs="$env:USERPROFILE\.vs\Extensions\qotro"; $vc="$env:USERPROFILE\.vscode\extensions\qotro"; mkdir $vs,$vc -Force | Out-Null; cp -Recurse "$d\editors\vscode\*" $vs -Force; cp -Recurse "$d\editors\vscode\*" $vc -Force; qotro --version
 ```
+
+Restart Visual Studio or VS Code after installing to enable `.qo` syntax highlighting. To update later, re-run the same command.
 
 ## Usage
 
@@ -59,6 +58,7 @@ out "Hello, Q'otro!"
 - **Files, JSON & HTTP**: `read_file`, `write_file`, `file_exists`, `json_get`, `json_num`, `json_esc`, `http_get`, `http_post`, built-in HTTP server (`http_listen`, `http_accept`, `http_method`, `http_path`, `http_body`, `http_send`, `http_send_status`)
 - **Floats & Mesorithm**: IEEE-754 `float` literals & arrays (`3.14`, `float`, `int`, `fnum`, `json_float`), mesorithm `mes(a, b, t)`, antimesorithm `ames(a, b, x)`, and midpoint operator `a ~> b`
 - **System, Math & Memory**: `args`, `env`, `exec`, `mem_mark`, `mem_reset`, `time_ms`, `sleep`, `rand`, `abs`, `min`, `max`, `clamp`, `sqrt`
+- **Editor Support**: TextMate syntax highlighting for Visual Studio and VS Code (`editors/vscode/`)
 
 ## Build & Test
 

@@ -49,6 +49,7 @@ jobs:
           Copy-Item qotro.exe dist/
           Copy-Item -Recurse studio dist/
           Copy-Item -Recurse examples dist/
+          Copy-Item -Recurse editors dist/
           Copy-Item README.md dist/
           @'
           @echo off

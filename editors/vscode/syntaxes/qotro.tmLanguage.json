@@ -1,0 +1,115 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Q'otro",
+  "scopeName": "source.qotro",
+  "fileTypes": [
+    "qo"
+  ],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#builtins" },
+    { "include": "#numbers" },
+    { "include": "#operators" },
+    { "include": "#functions" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.qotro",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.qotro",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.qotro",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.qotro",
+          "match": "\\b(if|else|loop|for|in|break|continue|return|import)\\b"
+        },
+        {
+          "name": "storage.type.function.qotro",
+          "match": "\\b(fn)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.qotro",
+          "match": "\\b(and|or|not)\\b"
+        },
+        {
+          "name": "constant.language.boolean.qotro",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "support.function.builtin.qotro",
+          "match": "\\b(out)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.qotro",
+          "match": "(?<=:\\s*)\\b(int|str|arr|map|float)\\b"
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "name": "support.function.qotro",
+          "match": "\\b(mes|ames|float|int|fnum|outs|cat|str|num|slen|contains|replace|split|arr|len|push|map|mset|mget|mhas|mdel|mlen|mkeys|read_file|write_file|file_exists|json_get|json_num|json_float|json_esc|http_get|http_post|http_listen|http_accept|http_method|http_path|http_body|http_send|http_send_status|exec|args|env|mem_mark|mem_reset|time_ms|sleep|rand|abs|min|max|clamp|sqrt)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.qotro",
+          "match": "\\b\\d+\\.\\d+\\b"
+        },
+        {
+          "name": "constant.numeric.integer.qotro",
+          "match": "\\b\\d+\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.pipe.qotro",
+          "match": "\\|>|~>"
+        },
+        {
+          "name": "keyword.operator.comparison.qotro",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.arithmetic.qotro",
+          "match": "[+\\-*/%=]"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "entity.name.function.qotro",
+          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()"
+        }
+      ]
+    }
+  }
+}

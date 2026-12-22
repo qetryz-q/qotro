@@ -1,0 +1,35 @@
+{
+  "name": "qotro",
+  "displayName": "Q'otro",
+  "description": "Syntax highlighting for the Q'otro (.qo) programming language",
+  "version": "0.6.1",
+  "publisher": "qetryz-q",
+  "engines": {
+    "vscode": "^1.60.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "qotro",
+        "aliases": [
+          "Q'otro",
+          "qotro"
+        ],
+        "extensions": [
+          ".qo"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "qotro",
+        "scopeName": "source.qotro",
+        "path": "./syntaxes/qotro.tmLanguage.json"
+      }
+    ]
+  }
+}
