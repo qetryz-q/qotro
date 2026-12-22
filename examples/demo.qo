@@ -1,17 +1,18 @@
-# Exponentiation using a single loop
-fn pow(base, exp) {
-    res = 1
-    i = 0
-    loop i < exp {
-        res = res * base
-        i = i + 1
+;; Exponentiation & Alien Portal Functions in Q'otro v1.0
+
+q'(base: int, exp: int) {
+    res := 1
+    @ _ <- 0..exp {
+        res *= base
     }
-    return res
-}
+    ^ res
+} => power
 
-x = pow(2, 10)
-out x
+x := power(2, 10)
+~>> <tag: "POW"> x
 
-if x > 1000 {
-    out 1
+? x > 1000 {
+    ~>> <color: "green"> "Over a thousand!"
+} ! {
+    ~>> <color: "yellow"> "Small"
 }

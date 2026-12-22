@@ -1,32 +1,28 @@
-# Pipelines, arrays, else if, logic, and built-in functions
-fn double(n) { return n * 2 }
-fn inc(n) { return n + 1 }
+;; Pipelines, composition, higher-order builtins, forms, and match
+q'(n) => n * 2 => dbl
+q'(n) => n + 1 => inc
 
-out 5 |> double |> inc
-out 144 |> sqrt |> clamp(0, 10)
+dbl_then_inc := dbl >> inc
+~>> <tag: "COMPOSE"> dbl_then_inc(5)
+~>> <tag: "PIPE"> (5 |> dbl |> inc)
+~>> <tag: "RPIPE"> (dbl <| 21)
 
-a = [10, 20, 30]
-push(a, 40)
-a[1] = 25
-s = 0
-i = 0
-loop i < len(a) {
-    s = s + a[i]
-    i = i + 1
+nums := [10, 20, 30]
+push(nums, 40)
+nums[1] = 25
+total := reduce(nums, 0, q'(acc, x) => acc + x)
+~>> <tag: "TOTAL"> total
+
+label := ?? total {
+    | 0       => "empty"
+    | 1..=50  => "small"
+    | 105     => "exact-105"
+    | _       => "other"
 }
-out s
+~>> <tag: "MATCH"> label
 
-if s == 105 and (s % 5 == 0) {
-    out 1
-} else {
-    out 0
-}
-
-t0 = time_ms()
+t0 := time_ms()
 sleep(20)
-t1 = time_ms()
-if (t1 - t0) >= 15 {
-    out 999
-} else {
-    out -1
+? (time_ms() - t0) >= 15 {
+    ~>> <color: "green"> "timer ok"
 }

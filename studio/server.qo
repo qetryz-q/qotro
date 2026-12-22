@@ -1,59 +1,72 @@
-# Q'otro Studio web server written in pure Q'otro (zero Python!)
-fn run_one(flag: str) {
-    t0 = time_ms()
-    is_win = env("OS") == "Windows_NT"
-    out_s = ""
-    if is_win {
-        out_s = exec("qotro.exe " + flag + " .studio_tmp.qo < .studio_in.txt 2>&1")
-    } else {
-        out_s = exec("timeout 5 qotro " + flag + " .studio_tmp.qo < .studio_in.txt 2>&1")
-    }
-    ms = time_ms() - t0
-    return "{\"stdout\":\"" + json_esc(out_s) + "\",\"stderr\":\"\",\"code\":0,\"ms\":" + ms + "}"
-}
+;; Q'otro Studio web server written in pure Q'otro v1.0 (zero Python!)
 
-srv = http_listen(8765)
-if srv < 0 {
-    out "Failed to bind 127.0.0.1:8765"
-} else {
-    out "Q'otro Studio (pure Q'otro server) -> http://127.0.0.1:8765"
-    out "Open this URL in your browser (Ctrl+C to stop)"
-    loop true {
-        mk = mem_mark()
-        req = http_accept(srv)
-        if req >= 0 {
-            path = http_path(req)
-            if path == "/" {
-                html = read_file("studio/index.html")
-                http_send(req, "text/html", html)
-            } else if path == "/api/examples" {
-                j = "{\"bench.qo\":\"" + json_esc(read_file("examples/bench.qo")) + "\""
-                j = j + ",\"demo.qo\":\"" + json_esc(read_file("examples/demo.qo")) + "\""
-                j = j + ",\"features.qo\":\"" + json_esc(read_file("examples/features.qo")) + "\""
-                j = j + ",\"batteries.qo\":\"" + json_esc(read_file("examples/batteries.qo")) + "\"}"
-                http_send(req, "application/json", j)
-            } else if path == "/api/run" {
-                body = http_body(req)
-                code = json_get(body, "code")
-                mode = json_get(body, "mode")
-                sin = json_get(body, "stdin")
-                write_file(".studio_tmp.qo", code)
-                write_file(".studio_in.txt", sin)
-                if mode == "both" {
-                    rj = run_one("--jit")
-                    rv = run_one("--vm")
-                    http_send(req, "application/json", "{\"jit\":" + rj + ",\"vm\":" + rv + "}")
-                } else if mode == "vm" {
-                    rv = run_one("--vm")
-                    http_send(req, "application/json", "{\"vm\":" + rv + "}")
-                } else {
-                    rj = run_one("--jit")
-                    http_send(req, "application/json", "{\"jit\":" + rj + "}")
+q'(flag: str) {
+    t0 := time_ms()
+    is_win := env("OS") == "Windows_NT"
+    out_s := ""
+    ? is_win {
+        out_s = exec("qotro.exe ${flag} .studio_tmp.qo < .studio_in.txt 2>&1")
+    } ! {
+        out_s = exec("timeout 5 qotro ${flag} .studio_tmp.qo < .studio_in.txt 2>&1")
+    }
+    ms := time_ms() - t0
+    ^ json_stringify({ stdout: out_s, stderr: "", code: 0, ms: ms })
+} => run_one
+
+srv := http_listen(8765)
+? srv < 0 {
+    ~>> <tag: "ERROR", color: "red"> "Failed to bind 127.0.0.1:8765"
+} ! {
+    ~>> <tag: "STUDIO", color: "cyan"> "Q'otro Studio v1.0 -> http://127.0.0.1:8765"
+    ~>> "Open this URL in your browser (Ctrl+C to stop)"
+    @ {
+        req := http_accept(srv)
+        ? req >= 0 {
+            path := http_path(req)
+            ?? path {
+                | "/" => {
+                    http_send(req, "text/html", read_file("studio/index.html"))
                 }
-            } else {
-                http_send_status(req, 404, "text/plain", "Not Found")
+                | "/api/examples" => {
+                    ex := {
+                        "alien_showcase.qo": read_file("examples/alien_showcase.qo"),
+                        "hello.qo": read_file("examples/hello.qo"),
+                        "demo.qo": read_file("examples/demo.qo"),
+                        "features.qo": read_file("examples/features.qo"),
+                        "batteries.qo": read_file("examples/batteries.qo"),
+                        "bounce.qo": read_file("examples/bounce.qo"),
+                        "bench.qo": read_file("examples/bench.qo")
+                    }
+                    http_send(req, "application/json", json_stringify(ex))
+                }
+                | "/api/run" => {
+                    body := http_body(req)
+                    data := json_parse(body)
+                    code := mget(data, "code", "")
+                    mode := mget(data, "mode", "jit")
+                    sin := mget(data, "stdin", "")
+                    write_file(".studio_tmp.qo", code)
+                    write_file(".studio_in.txt", sin)
+                    ?? mode {
+                        | "both" => {
+                            rj := run_one("--jit")
+                            rv := run_one("--vm")
+                            http_send(req, "application/json", "{\"jit\":${rj},\"vm\":${rv}}")
+                        }
+                        | "vm" => {
+                            rv := run_one("--vm")
+                            http_send(req, "application/json", "{\"vm\":${rv}}")
+                        }
+                        | _ => {
+                            rj := run_one("--jit")
+                            http_send(req, "application/json", "{\"jit\":${rj}}")
+                        }
+                    }
+                }
+                | _ => {
+                    http_send_status(req, 404, "text/plain", "Not Found")
+                }
             }
         }
-        mem_reset(mk)
     }
 }

@@ -1,11 +1,13 @@
 {
   "comments": {
-    "lineComment": "#"
+    "lineComment": ";;",
+    "blockComment": [";*", "*;"]
   },
   "brackets": [
     ["{", "}"],
     ["[", "]"],
-    ["(", ")"]
+    ["(", ")"],
+    ["<", ">"]
   ],
   "autoClosingPairs": [
     ["{", "}"],

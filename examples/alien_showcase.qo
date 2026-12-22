@@ -1,0 +1,96 @@
+;; Q'otro v1.0 Alien Showcase — Portal Functions, Attributes & Signal I/O
+
+;* Nested block comment example
+   ;* Everything inside is ignored *;
+*;
+
+;; 1. Guard arms + <memo> (instant fib(40)!)
+q'(n: int) <memo> {
+    | n <= 1 => ^ n
+    | _      => ^ fib(n - 1) + fib(n - 2)
+} => fib
+
+~>> <tag: "FIB(40)", color: "cyan", time: true> fib(40)
+
+;; 2. Organ memory <state: ...> — private state persisted between calls!
+q'(step: int = 1) <state(total = 0, calls = 0)> {
+    calls += 1
+    total += step
+    ^ (calls, total)
+} => accumulator
+
+~>> <tag: "STATE"> accumulator(10)
+~>> <tag: "STATE"> accumulator(25)
+~>> <tag: "STATE"> accumulator()
+
+;; 3. <pure> forbids side effects & global mutation
+q'(a, b) <pure> => a ~> b => midpoint
+~>> <tag: "MIDPOINT"> midpoint(10, 20)
+
+guard {
+    q'() <pure> { ~>> "illegal" } => bad_pure
+    bad_pure()
+} trap err {
+    ~>> <tag: "PURE_BLOCKED", color: "yellow"> err
+}
+
+;; 4. <retry: 3> heals transient faults automatically
+q'() <state: tries = 0, retry: 3> {
+    tries += 1
+    ? tries < 3 { fault "signal lost #${tries}" }
+    ^ "connected on attempt ${tries}"
+} => connect
+
+~>> <tag: "RETRY", color: "green"> connect()
+
+;; 5. <once> computes only on the very first call
+q'() <once, state: count = 0> {
+    count += 1
+    ^ "booted#${count}"
+} => boot_id
+
+~>> <tag: "ONCE"> (boot_id(), boot_id())
+
+;; 6. <trace> prints live indented call flow
+q'(n: int) <trace> {
+    | n <= 1 => 1
+    | _      => n * fact(n - 1)
+} => fact
+
+~>> <tag: "TRACE_RES"> fact(4)
+
+;; 7. Function composition >> and pipelines |>
+q'(x) => x * 3 => triple
+q'(x) => x + 7 => shift
+pipe_fn := triple >> shift >> str
+~>> <tag: "COMPOSE"> pipe_fn(10)
+
+;; 8. Forms with defaults & Form::method
+form Vec2 {
+    x: float = 0.0
+    y: float = 0.0
+}
+
+q'(self: Vec2 :: dx: float, dy: float) {
+    self.x += dx
+    self.y += dy
+    ^ self
+} => Vec2::move
+
+q'(self: Vec2) => sqrt(self.x * self.x + self.y * self.y) => Vec2::len
+
+v := Vec2(3.0, 4.0)
+v.move(3.0, 4.0)
+~>> <tag: "VEC", json: true> { pos: v, length: v.len() }
+
+;; 9. Pattern matching ?? with tuples, ranges, OR-patterns, and guards
+q'(p) => ?? p {
+    | (0, 0)         => "origin"
+    | (x, y) ? x == y => "diagonal:${x}"
+    | (1 | 2, _)     => "near-x"
+    | _              => "space"
+} => classify
+
+@ pt <- [(0, 0), (5, 5), (2, 9), (8, 3)] {
+    ~>> <tag: "MATCH", sep: " -> "> (pt, classify(pt))
+}

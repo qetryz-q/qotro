@@ -1,4 +1,6 @@
-x = 10 + 2 * 5;
-y = (x - 4) / 2;
-print x;
-print y;
+;; Hello World in Q'otro v1.0
+name := "Q'otro 1.0"
+~>> <tag: "HELLO", color: "cyan"> "Welcome to ${name}!"
+x := 10 + 2 * 5
+y := (x - 4) / 2
+~>> (x, y)

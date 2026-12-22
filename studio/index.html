@@ -91,17 +91,19 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1.25fr 0.95fr;gap:0}
     <div class="hint-bar" id="hintBar">Tip: place cursor on any built-in (e.g. <b>json_get</b>, <b>http_get</b>, <b>split</b>) to view its signature.</div>
     <div class="editor-wrap">
       <pre class="editor-layer" id="hl" aria-hidden="true"></pre>
-      <textarea class="editor-layer" id="code" spellcheck="false" autocomplete="off" autocapitalize="off"># Welcome to Q'otro Studio
-fn double(n) { return n * 2 }
+      <textarea class="editor-layer" id="code" spellcheck="false" autocomplete="off" autocapitalize="off">;; Welcome to Q'otro v1.0 Studio (Alien Portal Mode)
+q'(n: int) <memo> {
+    | n <= 1 => ^ n
+    | _      => ^ fib(n - 1) + fib(n - 2)
+} => fib
 
-out 21 |> double
+~>> <tag: "FIB(30)", color: "cyan"> fib(30)
 
-msg = "Hello, " + "Q'otro!" |> replace("Hello", "Hey")
-out msg
+msg := "Hello, Q'otro!" |> replace("Hello", "Hey")
+~>> <tag: "MSG"> msg
 
-a = [10, 20, 30]
-push(a, 40)
-out a
+nums := [1, 2, 3, 4]
+~>> <tag: "DBL"> map(nums, q'(x) => x * 2)
 </textarea>
     </div>
     <div class="io-box">
@@ -129,45 +131,35 @@ out a
 
 <script>
 const DOCS = [
-  {name:"fn / return", cat:"Core", sig:"fn name(a, b: str) { ... return x }", desc:"Function definition. Compiles to native ARM64 bl/ret with full recursion and optional parameter types.", ex:"fn sq(x) {\n    return x * x\n}\nout sq(9)"},
-  {name:"loop", cat:"Core", sig:"loop cond { ... }", desc:"Universal loop. Hot loops compile directly to ARM64 registers w22..w28 with zero memory traffic.", ex:"i = 1\ns = 0\nloop i <= 10 {\n    s = s + i\n    i = i + 1\n}\nout s"},
-  {name:"if / else", cat:"Core", sig:"if cond { ... } else if cond2 { ... } else { ... }", desc:"Conditional branching. Supports ==, !=, <, >, <=, >=, and, or, not.", ex:"x = 15\nif x > 10 and x % 5 == 0 {\n    out \"Match!\"\n} else {\n    out \"No\"\n}"},
-  {name:"|>", cat:"Core", sig:"value |> fn1 |> fn2(arg)", desc:"Pipeline operator: passes the left expression as the first argument to the right function.", ex:"fn inc(x) { return x + 1 }\nout 144 |> sqrt |> inc |> clamp(0, 10)"},
-  {name:"out / in", cat:"Core", sig:"out expr  |  x = in", desc:"Universal out prints integers, strings, and arrays. in reads an integer from stdin.", ex:"out \"Score: \" + 42"},
-  {name:"[...], arr, push, len", cat:"Arrays", sig:"a = [1, 2] | arr(n) | push(a, v) | len(a) | a[i]", desc:"Dynamic bounds-checked arrays with automatic growth.", ex:"a = [5, 10, 15]\npush(a, 20)\na[0] = 99\nout a\nout len(a)"},
-  {name:"cat / +", cat:"Strings", sig:"s1 + s2 | s + 42 | cat(s1, s2)", desc:"String concatenation with automatic integer-to-string conversion on +.", ex:"out \"Q'\" + \"otro \" + 3"},
-  {name:"str / num", cat:"Strings", sig:"str(n) | num(s)", desc:"Convert between integers and strings.", ex:"s = str(42)\nout \"Answer: \" + s\nout num(\"100\") + 5"},
-  {name:"slen / contains", cat:"Strings", sig:"slen(s) | contains(s, sub)", desc:"String byte length and substring check (1 or 0).", ex:"s = \"ARM64 JIT\"\nout slen(s)\nout contains(s, \"JIT\")"},
-  {name:"replace", cat:"Strings", sig:"replace(s, old, new)", desc:"Replaces all occurrences of old with new.", ex:"\"Hello Python\" |> replace(\"Python\", \"Q'otro\") |> out"},
-  {name:"split", cat:"Strings", sig:"split(s, sep)", desc:"Splits a string by separator and returns a string array.", ex:"parts = split(\"c,rust,qotro\", \",\")\nout parts\nout parts[2]"},
-  {name:"read_file / write_file", cat:"Files & Net", sig:"write_file(path, text) | read_file(path) | file_exists(path)", desc:"One-line file read, write, and existence check.", ex:"write_file(\"demo_note.txt\", \"Saved from Q'otro!\")\nout file_exists(\"demo_note.txt\")\nread_file(\"demo_note.txt\") |> out"},
-  {name:"json_get / json_num", cat:"Files & Net", sig:"json_get(json, \"a.b\") | json_num(json, \"key\")", desc:"Built-in zero-dependency JSON parser supporting nested dot-paths.", ex:"j = \"{\\\"user\\\":{\\\"name\\\":\\\"Q'otro\\\",\\\"lvl\\\":99}}\"\nj |> json_get(\"user.name\") |> out\nout json_num(j, \"user.lvl\")"},
-  {name:"http_get", cat:"Files & Net", sig:"http_get(url)", desc:"Built-in HTTP/HTTPS GET request in one line.", ex:"r = http_get(\"https://api.github.com/repos/qetryz-q/qotro\")\nr |> json_get(\"full_name\") |> out"},
-  {name:"exec", cat:"Files & Net", sig:"exec(cmd)", desc:"Runs a shell command and returns its stdout as a string.", ex:"exec(\"uname -m\") |> out"},
-  {name:"time_ms / sleep", cat:"Time & Math", sig:"time_ms() | sleep(ms)", desc:"Monotonic millisecond timer from program start and sleep.", ex:"t0 = time_ms()\nsleep(25)\nout time_ms() - t0"},
-  {name:"rand", cat:"Time & Math", sig:"rand(lo, hi)", desc:"Random integer in [lo, hi] with automatic seeding.", ex:"out rand(1, 100)\nout rand(1, 100)"},
-  {name:"for / break / continue", cat:"Core", sig:"for x in arr { ... break / continue }", desc:"Iterates over integer or string arrays with break and continue support.", ex:"for w in split(\"a,b,c\", \",\") {\n  if w == \"b\" { continue }\n  out w\n}"},
-  {name:"true / false", cat:"Core", sig:"true | false", desc:"Boolean literals (1 and 0) for conditions and loops.", ex:"ok = true\nif ok and not false {\n  out \"Ready!\"\n}"},
-  {name:"import", cat:"Core", sig:"import \"lib.qo\"", desc:"Includes another .qo module relative to the current file (include-once).", ex:"# import \"helpers.qo\"\nout \"Modules supported!\""},
-  {name:"map / mset / mget", cat:"Maps", sig:"m = map() | m[\"k\"] = v | m[\"k\"] | mhas | mdel | mlen | mkeys", desc:"Built-in string-keyed hash map with automatic integer-to-string value conversion.", ex:"m = map()\nm[\"lang\"] = \"Q'otro\"\nm[\"ver\"] = 5\nout m\nout mkeys(m)"},
-  {name:"http_post", cat:"Files & Net", sig:"http_post(url, json_body)", desc:"Built-in HTTP/HTTPS POST request sending JSON data.", ex:"# r = http_post(\"https://httpbin.org/post\", \"{\\\"ok\\\":true}\")\nout \"http_post ready\""},
-  {name:"http_listen / http_send", cat:"Files & Net", sig:"http_listen(port) | http_accept(srv) | http_method | http_path | http_body | http_send | http_send_status", desc:"Built-in zero-dependency POSIX HTTP server (used by Q'otro Studio itself).", ex:"# srv = http_listen(8080)\n# req = http_accept(srv)\n# http_send_status(req, 200, \"text/plain\", \"Hello!\")\nout \"Built-in HTTP server ready\""},
-  {name:"json_esc", cat:"Files & Net", sig:"json_esc(s)", desc:"Escapes quotes, backslashes, and control characters for safe JSON serialization.", ex:"out json_esc(\"Line 1\\n\\\"Q'otro\\\"\")"},
-  {name:"args / env / mem_mark", cat:"System", sig:"args() | env(name) | mem_mark() | mem_reset(mk)", desc:"CLI arguments, environment variables, and O(1) arena memory reset for long-running servers.", ex:"mk = mem_mark()\nout slen(env(\"PATH\")) > 0\nmem_reset(mk)"},
-  {name:"mes / ames / ~>", cat:"Time & Math", sig:"mes(a, b, t) | ames(a, b, x) | a ~> b", desc:"Mesorithm (mes) finds the value at fraction t from a to b; antimesorithm (ames) finds the fraction t of x between a and b; a ~> b is the exact midpoint.", ex:"out mes(10, 20, 0.3)\nout ames(10, 20, 13)\nout 10 ~> 20\nout mes(200, 400, ames(0, 100, 50))"},
-  {name:"float / int / fnum", cat:"Time & Math", sig:"3.14 | float(x) | int(x) | fnum(s) | json_float(j, key)", desc:"IEEE-754 floating-point numbers, automatic int+float promotion, float arrays, and conversions.", ex:"out 10.0 / 4\nout sqrt(2.25)\nout \"pi = \" + 3.14"},
-  {name:"abs / min / max / clamp / sqrt", cat:"Time & Math", sig:"abs(x) | min(a,b) | max(a,b) | clamp(x,lo,hi) | sqrt(x)", desc:"Built-in math utilities with zero imports.", ex:"out abs(-42)\nout min(7, 3)\nout max(7, 3)\nout clamp(150, 0, 100)\nout sqrt(256)"}
+  {name:"q' Portal Function", cat:"Portals", sig:"q'(a: int, b: int = 10) <attrs> { | cond => ^ x } => name", desc:"Signature Q'otro function portal: parameters and attributes on the left, guard arms in the middle, name AT THE END. Supports closures, defaults, and mutual recursion.", ex:"q'(n: int) <memo> {\n    | n <= 1 => ^ n\n    | _      => ^ fib(n - 1) + fib(n - 2)\n} => fib\n~>> fib(35)"},
+  {name:"Function Attributes", cat:"Portals", sig:"<memo> <pure> <trace> <once> <retry: N> <state: x = 0>", desc:"Attach superpowers directly to any q' portal: memoization, purity enforcement, live call tracing, run-once caching, auto-retry on fault, and persistent organ memory.", ex:"q'(d: int = 1) <state(total = 0)> {\n    total += d\n    ^ total\n} => acc\n~>> (acc(10), acc(5), acc())"},
+  {name:"Form & Methods", cat:"Portals", sig:"form Vec2 { x: float = 0.0 }  |  q'(self: Vec2 :: dx) { ... } => Vec2::move", desc:"Typed structs with default field values and attached methods using :: separator.", ex:"form Vec2 { x: float = 0.0, y: float = 0.0 }\nq'(self: Vec2 :: dx: float) { self.x += dx } => Vec2::shift\nv := Vec2(3, 4)\nv.shift(2)\n~>> v"},
+  {name:"~>> / <<~ Attributed I/O", cat:"I/O", sig:"~>> <tag, color, end, sep, to, time, repeat, json, pad> expr  |  <<~ <prompt, as, default>", desc:"Signal emitters and receivers with rich channel attributes instead of boring print().", ex:"~>> <tag: \"OK\", color: \"green\", time: true> \"Signal locked\"\n~>> <sep: \" -> \"> (\"earth\", \"qotro\")"},
+  {name:":= / ::= / Destructuring", cat:"Core", sig:"x := 1  |  PI ::= 3.14  |  (a, b) := (10, 20)", desc:"Mutable bindings, immutable constants, compound assignment (+=, -=), and tuple/array destructuring.", ex:"PI ::= 3.14159\n(x, y) := (10, 20)\n~>> \"x=${x}, y=${y}, pi=${PI}\""},
+  {name:"? / ?! / ! Branching", cat:"Core", sig:"? cond { ... } ?! cond2 { ... } ! { ... }", desc:"Clean symbolic branching with short-circuit && and ||.", ex:"x := 15\n? x > 10 && x % 5 == 0 {\n    ~>> \"Match!\"\n} ! {\n    ~>> \"No\"\n}"},
+  {name:"?? Pattern Matching", cat:"Core", sig:"?? val { | 0 => ... | 1..=9 => ... | (a, b) => ... | x ? x > 9 => ... | _ => ... }", desc:"Expression or statement pattern matching with literals, OR-patterns, ranges, tuple destructuring, and guards.", ex:"q'(n) => ?? n {\n    | 0       => \"zero\"\n    | 1 | 2   => \"tiny\"\n    | 3..=9   => \"digit\"\n    | _       => \"big\"\n} => kind\n~>> [kind(0), kind(2), kind(7), kind(42)]"},
+  {name:"@ Orbits (Loops)", cat:"Core", sig:"@ cond { ... }  |  @ x <- iter { ... }  |  @ (i, x) <- iter { ... }  |  stop / skip", desc:"Iterate arrays, tuples, O(1) ranges, strings, and maps (key, val).", ex:"@ (i, ch) <- \"Q'OTRO\" {\n    ~>> \"${i}:${ch}\"\n}"},
+  {name:"|> / <| / >> Pipelines", cat:"Core", sig:"x |> f |> g(b)  |  f <| x  |  (f >> g)(x)", desc:"Forward pipe, reverse apply, and left-to-right function composition.", ex:"q'(x) => x * 2 => dbl\nq'(x) => x + 1 => inc\nh := dbl >> inc\n~>> (h(5), 5 |> dbl |> inc)"},
+  {name:"guard / trap / fault", cat:"Core", sig:"guard { fault \"boom\" } trap e { ... }", desc:"Structured exceptions supported natively in both VM and ARM64 JIT.", ex:"guard {\n    fault \"core breach\"\n} trap e {\n    ~>> <tag: \"TRAPPED\"> e\n}"},
+  {name:"map / filter / reduce / zip", cat:"Collections", sig:"map(arr, fn) | filter(arr, fn) | reduce(arr, init, fn) | zip(a, b) | sort(arr, cmp)", desc:"First-class higher-order functions that work with closures, builtins, and composed functions.", ex:"nums := [1, 2, 3, 4, 5]\nsum := nums |> filter(q'(x) => x % 2 == 1) |> reduce(0, q'(a, b) => a + b)\n~>> sum"},
+  {name:"json_parse / json_stringify", cat:"Files & Net", sig:"json_parse(s) | json_stringify(v) | json_get(s, \"a.b\")", desc:"Full recursive JSON parser and serializer converting between JSON and nested maps/arrays.", ex:"obj := json_parse(\"{\\\"lang\\\":\\\"Q'otro\\\",\\\"ver\\\":1}\")\n~>> obj.lang\n~>> <json: true> obj"},
+  {name:"Pure-C HTTP & Server", cat:"Files & Net", sig:"http_get(url) | http_post(url, body) | http_req(m, u, b, h) | http_listen(port)", desc:"Zero-curl C socket HTTP/1.1 client and built-in HTTP server with chunked transfer and redirect support.", ex:"~>> \"HTTP client & server active (zero curl)\""},
+  {name:"mes / ames / ~>", cat:"Time & Math", sig:"mes(a, b, t) | ames(a, b, x) | a ~> b", desc:"Mesorithm interpolation, antimesorithm remapping, midpoint operator, and 64-bit pure-C math (sin, cos, tan, atan2, pow, exp, log, sqrt).", ex:"~>> (10 ~> 20, mes(10, 20, 0.3), ames(10, 20, 13))"},
+  {name:"Files, KV DB, 2D GFX, GC", cat:"System", sig:"read_file | kv_open | win_open | spawn | gc_stats() | link \"mod.qo\"", desc:"Persistent QKV1 DB, Win32 2D framebuffer, async threads, mark-and-sweep GC, and multi-file QVFS bundling.", ex:"~>> gc_stats()"}
 ];
 
-const KEYWORDS = new Set(["fn","if","else","loop","for","break","continue","return","out","in","import","true","false","and","or","not"]);
+const KEYWORDS = new Set(["form","guard","trap","fault","link","stop","skip","true","false","nil","memo","pure","trace","once","retry","state"]);
 const BUILTINS = new Set([
-  "outs","cat","str","num","slen","contains","replace","split",
-  "arr","len","push","read_file","write_file","file_exists",
-  "json_get","json_num","json_esc","http_get","http_post","exec",
-  "http_listen","http_accept","http_method","http_path","http_body","http_send","http_send_status",
-  "map","mset","mget","mhas","mdel","mlen","mkeys","mem_mark","mem_reset","args","env",
-  "mes","ames","float","int","fnum","json_float",
-  "time_ms","sleep","rand","abs","min","max","clamp","sqrt"
+  "typeof","abs","min","max","clamp","sqrt","sin","cos","tan","atan2","pow","exp","log","floor","ceil","round","mes","ames","rand",
+  "len","push","pop","slice","range","map","filter","reduce","each","any","all","find","zip","sort",
+  "mget","mset","mhas","mdel","mkeys","mvals","slen","contains","replace","split","join","substr","index_of","trim","lower","upper",
+  "json_parse","json_stringify","json_esc","json_get","json_num","json_float",
+  "read_file","write_file","append_file","file_exists","read_bytes","write_bytes","list_dir","mkdir","rm","is_dir",
+  "http_get","http_post","http_req","http_listen","http_accept","http_method","http_path","http_body","http_send","http_send_status",
+  "kv_open","kv_set","kv_get","kv_has","kv_del","kv_keys",
+  "rgb","win_open","win_poll","win_clear","win_color","win_pixel","win_rect","win_circle","win_line","win_text","win_present","win_save",
+  "key_down","mouse_x","mouse_y","mouse_down","app_window",
+  "exec","spawn","task_done","task_wait","args","env","time_ms","sleep","gc_collect","gc_stats"
 ]);
 
 const codeEl = document.getElementById("code");
@@ -185,7 +177,7 @@ let examplesMap = {};
 
 function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
 
-const TOKEN_RE = /(#[^\n]*)|("(?:\\.|[^"\\])*")|(\|>|~>|==|!=|<=|>=|[+\-*/%<>]=?)|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+const TOKEN_RE = /(;;[^\n]*|;\*[\s\S]*?\*;)|("(?:\\.|[^"\\])*")|(q'|~>>|<<~|::=|:=|::|=>|~>|\|>|<\||>>|<-|\?\?|\?!|\.\.=|\.\.|&&|\|\||==|!=|<=|>=|\+=|-=|\*=|\/=|%=|[+\-*/%<>?!@^|]=?)|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
 function highlight(src){
   let out = "", last = 0, m;
   TOKEN_RE.lastIndex = 0;

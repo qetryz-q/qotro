@@ -31,12 +31,18 @@ jobs:
         shell: pwsh
         run: |
           @'
-          struct P { x: float, y: float }
-          p = P(10, 20)
-          out p
-          out p.x ~> p.y
-          try { throw "ok" } catch e { out "caught:" + e }
-          out round(sin(1.5707963) * 100)
+          form P { x: float = 0.0, y: float = 0.0 }
+          q'(self: P :: dx: float) { self.x += dx } => P::shift
+          q'(n: int) <memo> {
+              | n <= 1 => ^ n
+              | _      => ^ fib(n - 1) + fib(n - 2)
+          } => fib
+          p := P(10, 20)
+          p.shift(5)
+          ~>> <tag: "POS"> (p.x, p.y, p.x ~> p.y)
+          ~>> <tag: "FIB"> fib(30)
+          guard { fault "ok" } trap e { ~>> "caught:${e}" }
+          ~>> round(sin(1.5707963267948966) * 100)
           '@ | Set-Content -Encoding UTF8 win_smoke.qo
           .\qotro.exe win_smoke.qo
           .\qotro.exe build win_smoke.qo -o win_app.exe

@@ -1,21 +1,17 @@
-# Strings, files, JSON, and pipelines with zero external libraries
-msg = cat("Hello, ", "Q'otro!") |> replace("Hello", "Hey")
-out msg
+;; Strings, JSON, files, maps, and pure-C HTTP sockets
+msg := "Hello, Q'otro!" |> replace("Hello", "Hey")
+~>> <tag: "MSG"> msg
 
-write_file("qotro_test.json", "{\"lang\":\"Q'otro\",\"meta\":{\"jit\":\"ARM64\",\"speed\":13}}")
-data = read_file("qotro_test.json")
+write_file("qotro_test.json", json_stringify({
+    lang: "Q'otro",
+    meta: { jit: "ARM64", speed: 13 }
+}))
+raw := read_file("qotro_test.json")
+parsed := json_parse(raw)
+~>> <tag: "LANG"> parsed.lang
+~>> <tag: "JIT"> parsed.meta.jit
+~>> <tag: "SPEED"> parsed.meta.speed
+rm("qotro_test.json")
 
-data |> json_get("lang") |> out
-data |> json_get("meta.jit") |> out
-out json_num(data, "meta.speed")
-
-parts = split("c,rust,qotro", ",")
-out len(parts)
-out parts[2]
-
-repo = http_get("https://api.github.com/repos/qetryz-q/qotro")
-if slen(repo) > 0 {
-    repo |> json_get("full_name") |> out
-} else {
-    out "offline"
-}
+parts := split("c,rust,qotro", ",")
+~>> (len(parts), parts[2])

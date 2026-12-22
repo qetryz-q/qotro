@@ -6,36 +6,54 @@ scope: source.qotro
 
 contexts:
   main:
-    - match: '#.*$'
-      scope: comment.line.number-sign.qotro
+    - match: ';*'
+      scope: comment.block.qotro
+      push: block_comment
+    - match: ';;.*$'
+      scope: comment.line.semicolon.qotro
+    - match: '^#!.*$'
+      scope: comment.line.shebang.qotro
     - match: '"'
       scope: punctuation.definition.string.begin.qotro
       push: string
-    - match: '\b\d+\.\d+\b'
+    - match: '\b\d+\.\d+([eE][+-]?\d+)?\b'
       scope: constant.numeric.float.qotro
     - match: '\b\d+\b'
       scope: constant.numeric.integer.qotro
-    - match: '\b(true|false)\b'
-      scope: constant.language.boolean.qotro
-    - match: '\b(if|else|loop|for|in|break|continue|fn|return|import|out|struct|try|catch|throw)\b'
+    - match: "q'"
+      scope: storage.type.function.qotro
+    - match: '\b(true|false|nil)\b'
+      scope: constant.language.qotro
+    - match: '\b(form|guard|trap|fault|link|stop|skip)\b'
       scope: keyword.control.qotro
-    - match: '\b(and|or|not)\b'
-      scope: keyword.operator.logical.qotro
-    - match: '\b(int|float|str|arr|map)\b'
+    - match: '\b(memo|pure|trace|once|retry|state|tag|color|end|sep|to|time|repeat|json|pad|prompt|as|default)\b'
+      scope: entity.other.attribute-name.qotro
+    - match: '\b(any|int|float|bool|str|arr|tuple|map|range|fn)\b'
       scope: storage.type.qotro
-    - match: '\b(mes|ames|sin|cos|atan2|pow|floor|ceil|round|len|push|pop|slice|sort|cat|num|fnum|slen|contains|replace|split|substr|index_of|trim|lower|upper|join|read_file|write_file|file_exists|read_bytes|write_bytes|list_dir|mkdir|rm|is_dir|json_get|json_num|json_float|json_esc|http_get|http_post|http_listen|http_accept|http_method|http_path|http_body|http_send|http_send_status|mget|mset|mhas|mdel|mlen|mkeys|kv_open|kv_set|kv_get|kv_has|kv_del|kv_keys|args|env|exec|spawn|task_done|task_wait|mem_mark|mem_reset|time_ms|sleep|rand|abs|min|max|clamp|sqrt|rgb|win_open|win_poll|win_clear|win_color|win_pixel|win_rect|win_circle|win_line|win_text|win_present|win_save|key_down|mouse_x|mouse_y|mouse_down|app_window)\b'
+    - match: '\b(typeof|abs|min|max|clamp|sqrt|sin|cos|tan|atan2|pow|exp|log|floor|ceil|round|mes|ames|rand|len|push|pop|slice|filter|reduce|each|any|all|find|zip|sort|mget|mset|mhas|mdel|mkeys|mvals|slen|contains|replace|split|join|substr|index_of|trim|lower|upper|json_parse|json_stringify|json_esc|json_get|json_num|json_float|read_file|write_file|append_file|file_exists|read_bytes|write_bytes|list_dir|mkdir|rm|is_dir|http_get|http_post|http_req|http_listen|http_accept|http_method|http_path|http_body|http_send|http_send_status|kv_open|kv_set|kv_get|kv_has|kv_del|kv_keys|rgb|win_open|win_poll|win_clear|win_color|win_pixel|win_rect|win_circle|win_line|win_text|win_present|win_save|key_down|mouse_x|mouse_y|mouse_down|app_window|exec|spawn|task_done|task_wait|args|env|time_ms|sleep|gc_collect|gc_stats)\b'
       scope: support.function.builtin.qotro
-    - match: '(\|>|~>|==|!=|<=|>=|[+\-*/%=<>])'
+    - match: '(~>>|<<~|\|>|<\||>>|=>|::=|:=|::|<-|\?\?|\?!|~>|\.\.=|\.\.|==|!=|<=|>=|&&|\|\||\+=|-=|\*=|/=|%=|[+\-*/%=<>?!@^|])'
       scope: keyword.operator.qotro
     - match: '\b([A-Za-z_][A-Za-z0-9_]*)\s*(?=\()'
       captures:
         1: entity.name.function.qotro
 
+  block_comment:
+    - match: ';*'
+      push: block_comment
+    - match: '*;'
+      pop: true
+    - match: '.'
+      scope: comment.block.qotro
+
   string:
     - match: '\\.'
       scope: constant.character.escape.qotro
+    - match: '\$\{'
+      scope: punctuation.section.interpolation.begin.qotro
+      push: main
     - match: '"'
       scope: punctuation.definition.string.end.qotro
       pop: true
-    - match: '[^"\\]+'
+    - match: '[^"\\$]+'
       scope: string.quoted.double.qotro

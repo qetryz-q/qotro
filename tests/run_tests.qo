@@ -1,129 +1,204 @@
-# Self-hosted Q'otro test suite (VM + ARM64 JIT parity & type/syntax errors)
+;; Self-hosted Q'otro v1.0 test suite (VM + ARM64 JIT parity & full language verification)
 
-fn check_ok(name: str, code: str, exp: str) {
+passed := 0
+total := 0
+
+q'(name: str, code: str, exp: str) {
     write_file(".test_tmp.qo", code)
-    ok = 0
-    o1 = exec("./qotro --vm .test_tmp.qo 2>&1")
-    if o1 == exp {
-        out "OK   [" + name + " / VM]"
-        ok = ok + 1
-    } else {
-        out "FAIL [" + name + " / VM] got: " + o1
+    @ mode <- ["--vm", "--jit"] {
+        total += 1
+        out_s := exec("./qotro ${mode} .test_tmp.qo 2>&1")
+        ? out_s == exp {
+            ~>> "OK   [${name} / ${mode}]"
+            passed += 1
+        } ! {
+            ~>> "FAIL [${name} / ${mode}] expected: ${json_stringify(exp)} got: ${json_stringify(out_s)}"
+        }
     }
-    o2 = exec("./qotro --jit .test_tmp.qo 2>&1")
-    if o2 == exp {
-        out "OK   [" + name + " / JIT]"
-        ok = ok + 1
-    } else {
-        out "FAIL [" + name + " / JIT] got: " + o2
-    }
-    return ok
-}
+} => check_ok
 
-fn check_err(name: str, code: str, needle: str) {
+q'(name: str, code: str, needle: str) {
     write_file(".test_tmp.qo", code)
-    o = exec("./qotro --jit .test_tmp.qo 2>&1")
-    if contains(o, needle) {
-        out "OK   [" + name + "] -> " + o
-        return 1
-    } else {
-        out "FAIL [" + name + "] got: " + o
-        return 0
+    total += 1
+    out_s := exec("./qotro --jit .test_tmp.qo 2>&1")
+    ? contains(out_s, needle) {
+        ~>> "OK   [${name}]"
+        passed += 1
+    } ! {
+        ~>> "FAIL [${name}] missing: ${needle} got: ${out_s}"
     }
+} => check_err
+
+;; 1. Portal functions, guards, defaults, mutual recursion
+check_ok("portal_fn_guard",
+    "q'(n: int) {\n  | n <= 0 => ^ \"zero\"\n  | n == 1 => \"one\"\n  | _ => \"many\"\n} => kind\n~>> [kind(0), kind(1), kind(5)]",
+    "[\"zero\", \"one\", \"many\"]")
+
+check_ok("fn_default_params",
+    "q'(a: int, b: int = 10, c: int = 100) => a + b + c => sum3\n~>> (sum3(1), sum3(1, 2), sum3(1, 2, 3))",
+    "(111, 103, 6)")
+
+check_ok("mutual_recursion",
+    "q'(n) {\n  | n == 0 => true\n  | _ => is_odd(n - 1)\n} => is_even\nq'(n) {\n  | n == 0 => false\n  | _ => is_even(n - 1)\n} => is_odd\n~>> (is_even(10), is_odd(7), is_even(7))",
+    "(true, true, false)")
+
+;; 2. Function attributes: <memo>, <pure>, <trace>, <once>, <retry>, <state>
+check_ok("attr_memo_fib40",
+    "q'(n: int) <memo> {\n  | n <= 1 => ^ n\n  | _ => ^ fib(n - 1) + fib(n - 2)\n} => fib\n~>> fib(40)",
+    "102334155")
+
+check_ok("attr_state_organ",
+    "q'(d: int = 1) <state(total = 0, calls = 0)> {\n  calls += 1\n  total += d\n  ^ (calls, total)\n} => acc\n~>> acc(10)\n~>> acc(5)\n~>> acc()",
+    "(1, 10)\n(2, 15)\n(3, 16)")
+
+check_ok("attr_pure_ok_and_block",
+    "g := 1\nq'(x) <pure> => x * 2 => p_ok\n~>> p_ok(21)\nguard {\n  q'() <pure> { ~>> \"nope\" } => p_io\n  p_io()\n} trap e { ~>> contains(e, \"Purity violation\") }\nguard {\n  q'() <pure> { g = 2 } => p_mut\n  p_mut()\n} trap e { ~>> contains(e, \"Purity violation\") }",
+    "42\ntrue\ntrue")
+
+check_ok("attr_once",
+    "q'() <once, state: c = 0> {\n  c += 1\n  ^ c\n} => boot\n~>> (boot(), boot(), boot())",
+    "(1, 1, 1)")
+
+check_ok("attr_retry",
+    "q'() <state: n = 0, retry: 3> {\n  n += 1\n  ? n < 3 { fault \"fail_\${n}\" }\n  ^ \"ok_\${n}\"\n} => flaky\n~>> flaky()",
+    "ok_3")
+
+check_ok("attr_trace",
+    "q'(x) <trace> => x + 1 => inc\n~>> inc(4)",
+    "~> inc(4)\n<= inc => 5\n5")
+
+;; 3. Closures, escaping upvalues, composition >>, pipelines |> <|
+check_ok("closures_upvalues",
+    "q'(start) {\n  n := start\n  ^ q'(step) {\n    n += step\n    ^ n\n  }\n} => make_counter\nc := make_counter(10)\n~>> (c(1), c(4), c(-2))",
+    "(11, 15, 13)")
+
+check_ok("compose_and_pipes",
+    "q'(x) => x * 2 => dbl\nq'(x) => x + 3 => add3\nf := dbl >> add3 >> str\n~>> f(5)\n~>> (5 |> dbl |> add3)\n~>> (dbl <| 7)",
+    "13\n13\n14")
+
+check_ok("first_class_builtins",
+    "clean := trim >> upper\n~>> clean(\"  q'otro  \")\n~>> ([1, 2, 3] |> map(str) |> join(\"-\"))",
+    "Q'OTRO\n1-2-3")
+
+;; 4. Attributed signal I/O ~>> and <<~
+check_ok("emit_attrs",
+    "~>> <tag: \"OK\", pad: 6, end: \"|\"> \"hi\"\n~>> <sep: \"->\"> (\"a\", \"b\", \"c\")\n~>> <repeat: 3, end: \"\"> \"x\"\n~>> \"\"\n~>> <json: true> { a: 1, b: [true, nil] }\n~>> <to: \"file!:.test_emit.txt\"> \"saved\"\n~>> read_file(\".test_emit.txt\") |> trim\nrm(\".test_emit.txt\")",
+    "[OK]     hi|a->b->c\nxxx\n{\"a\":1,\"b\":[true,null]}\nsaved")
+
+write_file(".test_stdin.txt", "42\n\n")
+write_file(".test_recv.qo", "a := <<~ <as: \"int\">\nb := <<~ <default: \"fallback\">\n~>> \"\${a + 8}:\${b}\"\n")
+@ mode <- ["--vm", "--jit"] {
+    total += 1
+    out_r := exec("./qotro ${mode} .test_recv.qo < .test_stdin.txt 2>&1")
+    ? out_r == "50:fallback" { ~>> "OK   [recv_attrs / ${mode}]"; passed += 1 }
+    ! { ~>> "FAIL [recv_attrs / ${mode}] got: ${out_r}" }
+}
+rm(".test_recv.qo")
+rm(".test_stdin.txt")
+
+;; 5. Strings, interpolation, nested comments, 64-bit ints, floats, mesorithm
+check_ok("interp_and_comments",
+    ";* outer ;* inner *; still comment *;\nname := \"Q'otro\"\n~>> \"Hi \${name}, 2+3=\${2 + 3}, map=\${{a: 1}}\"",
+    "Hi Q'otro, 2+3=5, map={\"a\": 1}")
+
+check_ok("int64_math",
+    "a := 10000000000\nb := 5\n~>> a * b\n~>> (10 / 0, 10 % 0, 10 % 3)\n~>> (10 ~> 20, mes(10, 20, 0.3), ames(10, 20, 13))",
+    "50000000000\n(0, 0, 1)\n(15, 13, 0.3)")
+
+check_ok("math_pure_c",
+    "~>> (round(sin(1.5707963267948966) * 100), round(cos(0) * 100), round(atan2(1, 1) * 100), round(pow(2, 10)), floor(3.9), ceil(3.1))",
+    "(100, 100, 79, 1024, 3, 4)")
+
+;; 6. Control flow: ? / ?! / !, ?? match, @ orbits, stop / skip
+check_ok("branch_and_match",
+    "q'(v) => ?? v {\n  | 0 => \"zero\"\n  | 1 | 2 | 3 => \"tiny\"\n  | 4..=9 => \"digit\"\n  | (a, b) ? a == b => \"eq:\${a}\"\n  | (a, b) => \"pair:\${a}:\${b}\"\n  | _ => \"other\"\n} => cls\n~>> [cls(0), cls(2), cls(7), cls((4, 4)), cls((1, 9)), cls(99)]",
+    "[\"zero\", \"tiny\", \"digit\", \"eq:4\", \"pair:1:9\", \"other\"]")
+
+check_ok("orbits_stop_skip",
+    "s := 0\n@ x <- 1..=10 {\n  ? x % 2 == 0 { skip }\n  ? x > 7 { stop }\n  s += x\n}\n~>> s\nm := { a: 1, b: 2 }\nacc := \"\"\n@ (k, v) <- m { acc += \"\${k}=\${v};\" }\n~>> acc\nch := \"\"\n@ c <- \"Q'O\" { ch += c + \"-\" }\n~>> ch",
+    "16\na=1;b=2;\nQ-'-O-")
+
+;; 7. Nested heterogeneous collections, tuples, destructuring
+check_ok("collections_destruct",
+    "a := [1, \"two\", [3, 4], { ok: true }]\n~>> a[2][1]\n~>> a[3].ok\n(x, _, z) := (10, 20, 30)\n~>> (x, z)\n~>> ([1, 2] + [3, 4])",
+    "4\ntrue\n(10, 30)\n[1, 2, 3, 4]")
+
+;; 8. Forms (structs) with defaults, methods & bound method extraction
+check_ok("form_methods_bound",
+    "form Vec2 { x: float = 0.0, y: float = 0.0 }\nq'(self: Vec2 :: dx: float, dy: float) { self.x += dx\nself.y += dy } => Vec2::move\nq'(self: Vec2) => sqrt(self.x * self.x + self.y * self.y) => Vec2::len\nv := Vec2(3.0, 4.0)\nmv := v.move\nmv(3.0, 4.0)\n~>> (v.x, v.y, round(v.len()))",
+    "(6, 8, 10)")
+
+;; 9. guard / trap / fault across nested calls (VM + JIT native unwind!)
+check_ok("guard_trap_nested",
+    "q'(x) { ? x < 0 { fault \"neg:\${x}\" }\n^ x * 2 } => safe\nq'(y) => safe(y) + 1 => outer\nguard {\n  ~>> outer(5)\n  ~>> outer(-3)\n  ~>> \"UNREACHED\"\n} trap e {\n  ~>> \"caught:\${e}\"\n}\n~>> \"after\"",
+    "11\ncaught:neg:-3\nafter")
+
+;; 10. Higher-order builtins
+check_ok("higher_order",
+    "nums := [5, 2, 8, 1, 9]\n~>> (nums |> filter(q'(x) => x > 3) |> map(q'(x) => x * 10))\n~>> reduce(nums, 0, q'(a, b) => a + b)\n~>> (any(nums, q'(x) => x == 8), all(nums, q'(x) => x > 0))\n~>> sort([3, 1, 2], q'(a, b) => b - a)\n~>> zip([1, 2], [\"a\", \"b\"])",
+    "[50, 80, 90]\n25\n(true, true)\n[3, 2, 1]\n[(1, \"a\"), (2, \"b\")]")
+
+;; 11. Full JSON parse & stringify
+check_ok("json_full",
+    "obj := json_parse(\"{\\\"u\\\":{\\\"n\\\":\\\"Q\\\",\\\"arr\\\":[1,2,3],\\\"ok\\\":true,\\\"nilv\\\":null}}\")\n~>> (obj.u.n, obj.u.arr[2], obj.u.ok, obj.u.nilv)\n~>> json_stringify({ k: obj.u.n, nums: [1, 2] })\n~>> json_num(\"{\\\"v\\\":7}\", \"v\")",
+    "(\"Q\", 3, true, nil)\n{\"k\":\"Q\",\"nums\":[1,2]}\n7")
+
+;; 12. Pure-C HTTP sockets client + built-in server (zero curl!)
+write_file(".test_srv.qo",
+    "srv := http_listen(18923)\n" +
+    "req := http_accept(srv)\n" +
+    "http_send(req, \"application/json\", \"{\\\"method\\\":\\\"\${http_method(req)}\\\",\\\"path\\\":\\\"\${http_path(req)}\\\",\\\"body\\\":\\\"\${json_esc(http_body(req))}\\\"}\")\n")
+srv_task := spawn("./qotro .test_srv.qo")
+sleep(150)
+resp := http_req("POST", "http://127.0.0.1:18923/ping", "hello-qotro", { "X-Test": "1" })
+task_wait(srv_task)
+rm(".test_srv.qo")
+total += 1
+parsed_http := json_parse(resp.body)
+? resp.status == 200 && parsed_http.method == "POST" && parsed_http.path == "/ping" && parsed_http.body == "hello-qotro" {
+    ~>> "OK   [pure_c_http_client_server]"
+    passed += 1
+} ! {
+    ~>> "FAIL [pure_c_http_client_server] got: ${resp}"
 }
 
-p = 0
-p = p + check_ok("str_out", "i = \"arbuz\"\nout i\n", "arbuz")
-p = p + check_ok("str_concat", "i = \"arbuz\"\nout i + \" \" + str(2)\n", "arbuz 2")
-p = p + check_ok("str_plus_int", "i = \"arbuz\"\nout i + 2\nout 2 + i\n", "arbuz2\n2arbuz")
-p = p + check_ok("str_of_str", "out str(\"arbuz\") + str(\"nevh\")\n", "arbuznevh")
-p = p + check_ok("str_eq", "out \"arbuz\" == \"arbuz\"\nout \"arbuz\" == \"melon\"\nout \"arbuz\" != \"melon\"\n", "1\n0\n1")
-p = p + check_ok("arr_out", "a = [10, 20, 30]\nout a\n", "[10, 20, 30]")
-p = p + check_ok("str_arr_out", "p = split(\"a,b,c\", \",\")\nout p\nout p[1]\n", "[\"a\", \"b\", \"c\"]\nb")
-p = p + check_ok("pipe_str", "\"Hello Python\" |> replace(\"Python\", \"Q'otro\") |> out\n", "Hello Q'otro")
-p = p + check_ok("pipe_int", "fn dbl(x) { return x * 2 }\n5 |> dbl |> out\n", "10")
-p = p + check_ok("fn_str_param", "fn greet(s: str) { out \"Hi, \" + s }\ngreet(\"Q'otro\")\n", "Hi, Q'otro")
-p = p + check_ok("recursion_fib", "fn fib(n) {\n  if n <= 1 { return n }\n  return fib(n - 1) + fib(n - 2)\n}\nout fib(10)\n", "55")
-p = p + check_ok("div_mod_zero", "out 10 / 0\nout 10 % 0\nout 10 % 3\n", "0\n0\n1")
-p = p + check_ok("json_esc_test", "out json_esc(\"a\\\"b\\nc\")\n", "a\\\"b\\nc")
-p = p + check_ok("json_nested", "j = \"{\\\"u\\\":{\\\"n\\\":\\\"Q\\\",\\\"v\\\":7}}\"\nj |> json_get(\"u.n\") |> out\nout json_num(j, \"u.v\")\n", "Q\n7")
-p = p + check_ok("file_io", "write_file(\"t_io.txt\", \"ok123\")\nout file_exists(\"t_io.txt\")\nread_file(\"t_io.txt\") |> out\n", "1\nok123")
-p = p + check_ok("math_ops", "out abs(-9)\nout min(4, 2)\nout max(4, 2)\nout clamp(50, 0, 10)\nout sqrt(81)\n", "9\n2\n4\n10\n9")
+;; 13. KV DB, Binary I/O, 2D BMP, FS helpers
+check_ok("kv_bin_bmp_fs",
+    "rm(\".t_kv.db\")\ndb := kv_open(\".t_kv.db\")\nkv_set(db, \"u\", \"Ada\")\nkv_set(db, \"s\", 99)\ndb2 := kv_open(\".t_kv.db\")\n~>> (kv_get(db2, \"u\"), kv_get(db2, \"s\"), kv_has(db2, \"u\"))\nkv_del(db2, \"u\")\n~>> kv_has(db2, \"u\")\nrm(\".t_kv.db\")\nwrite_bytes(\".t_bin.dat\", [0, 65, 255])\n~>> read_bytes(\".t_bin.dat\")\nrm(\".t_bin.dat\")\nwin_open(32, 24, \"T\")\nwin_clear(rgb(10, 20, 30))\nwin_color(rgb(255, 0, 0))\nwin_circle(16, 12, 6)\nwin_text(2, 2, \"Q\", 1)\n~>> win_save(\".t_f.bmp\")\nrm(\".t_f.bmp\")\nmkdir(\".t_d\")\n~>> is_dir(\".t_d\")\nrm(\".t_d\")\n~>> is_dir(\".t_d\")",
+    "(\"Ada\", \"99\", true)\nfalse\n[0, 65, 255]\ntrue\ntrue\nfalse")
 
-# v0.5.0 feature tests
-p = p + check_ok("bool_literals", "out true\nout false\nout true and not false\n", "1\n0\n1")
-p = p + check_ok("break_continue", "s = 0\ni = 0\nloop i < 10 {\n  i = i + 1\n  if i % 2 == 0 { continue }\n  if i > 7 { break }\n  s = s + i\n}\nout s\n", "16")
-p = p + check_ok("for_int_arr", "s = 0\nfor x in [1, 2, 3, 4, 5] {\n  if x == 3 { continue }\n  s = s + x\n}\nout s\n", "12")
-p = p + check_ok("for_str_arr", "r = \"\"\nfor w in split(\"a,b,c\", \",\") {\n  r = r + w\n}\nout r\n", "abc")
-p = p + check_ok("hash_map", "m = map()\nm[\"lang\"] = \"Q'otro\"\nm[\"ver\"] = 5\nout m[\"lang\"]\nout mget(m, \"ver\")\nout mhas(m, \"lang\")\nout mlen(m)\nout mkeys(m)\nmdel(m, \"ver\")\nout m\n", "Q'otro\n5\n1\n2\n[\"lang\", \"ver\"]\n{\"lang\": \"Q'otro\"}")
-p = p + check_ok("fn_scope_isolation", "fn f1(x: str) { return x + \"!\" }\nfn f2(x) { return x * 3 }\nout f1(\"ok\")\nout f2(7)\n", "ok!\n21")
-p = p + check_ok("mem_arena", "i = 0\nloop i < 500 {\n  mk = mem_mark()\n  s = \"tmp_\" + i\n  mem_reset(mk)\n  i = i + 1\n}\nout \"ok\"\n", "ok")
-p = p + check_ok("env_builtin", "out slen(env(\"PATH\")) > 0\n", "1")
-
-write_file(".test_mod.qo", "fn triple(n) { return n * 3 }\n")
-p = p + check_ok("import_module", "import \".test_mod.qo\"\nout triple(14)\n", "42")
-
-write_file(".test_args.qo", "a = args()\nout len(a)\nout a[0]\nout a[1]\n")
-ao1 = exec("./qotro --vm .test_args.qo foo bar 2>&1")
-ao2 = exec("./qotro --jit .test_args.qo foo bar 2>&1")
-if ao1 == "2\nfoo\nbar" {
-    out "OK   [cli_args / VM]"
-    p = p + 1
-} else { out "FAIL [cli_args / VM] got: " + ao1 }
-if ao2 == "2\nfoo\nbar" {
-    out "OK   [cli_args / JIT]"
-    p = p + 1
-} else { out "FAIL [cli_args / JIT] got: " + ao2 }
-
-
-# v0.6.0 float & mesorithm tests
-p = p + check_ok("float_arith", "out 1.5 + 2.5\nout 10.0 / 4\nout 3 * 0.5\nout -2.5\nout 2.5 < 3\n", "4\n2.5\n1.5\n-2.5\n1")
-p = p + check_ok("float_str_concat", "out \"pi=\" + 3.14\nout 2.5 + \"x\"\nout str(1.25)\n", "pi=3.14\n2.5x\n1.25")
-p = p + check_ok("float_conv_math", "out float(5) + 0.5\nout int(3.9)\nout fnum(\"2.75\")\nout abs(-3.5)\nout sqrt(2.25)\nout clamp(5.5, 0.0, 3.0)\n", "5.5\n3\n2.75\n3.5\n1.5\n3")
-p = p + check_ok("float_arr_for", "a = [1.5, 2.5, 3.0]\nout a\ns = 0.0\nfor x in a { s = s + x }\nout s\n", "[1.5, 2.5, 3]\n7")
-p = p + check_ok("mes_basic", "out mes(10, 20, 0.3)\nout mes(10, 20, 0.5)\nout mes(100, 0, 0.25)\nout mes(10, 20, 1.5)\n", "13\n15\n75\n25")
-p = p + check_ok("ames_remap", "out ames(10, 20, 13)\nout mes(200, 400, ames(0, 100, 50))\nout ames(10, 20, mes(10, 20, 0.4))\n", "0.3\n300\n0.4")
-p = p + check_ok("mes_midpoint_op", "out 10 ~> 20\nout 1.0 ~> 2.0\nout 0 ~> 100 ~> 200\n", "15\n1.5\n125")
-p = p + check_ok("fn_float_param", "fn half(x: float) { return x / 2.0 }\nout half(9.0)\nm = map()\nm[\"pi\"] = 3.14\nout m[\"pi\"]\n", "4.5\n3.14")
-
-# v0.7.0 Stage 1 tests: struct, try/catch, math, strings, arrays, fs
-p = p + check_ok("struct_basic", "struct Vec2 { x: float, y: float }\nstruct Hero { name: str, pos: Vec2, hp: int }\nfn mv(h: Hero, dx: float) { h.pos.x = h.pos.x + dx }\nh = Hero(\"Ada\", Vec2(1.5, 2), 100)\nmv(h, 2.5)\nh.hp = h.hp - 10\nout h\nout h.pos.x\nout h.hp\n", "Hero{name: \"Ada\", pos: Vec2{...}, hp: 90}\n4\n90")
-p = p + check_ok("try_catch_throw", "fn boom(x) { if x < 0 { throw \"neg\" }\nreturn x * 2 }\ntry { out boom(4)\nout boom(-1)\nout 999 } catch e { out \"err:\" + e }\n", "8\nerr:neg")
-p = p + check_ok("math_trig_pow", "out round(sin(1.5707963) * 100)\nout round(cos(0) * 100)\nout round(atan2(1, 1) * 100)\nout pow(2, 10)\nout floor(3.9)\nout ceil(3.1)\nout round(3.6)\n", "100\n100\n79\n1024\n3\n4\n4")
-p = p + check_ok("str_helpers", "out substr(\"Hello Q'otro\", 6, 6)\nout index_of(\"Hello Q'otro\", \"Q'otro\")\nout trim(\"  ok  \")\nout lower(\"ABc\")\nout upper(\"abC\")\nout join([\"x\", \"y\", \"z\"], \"-\")\n", "Q'otro\n6\nok\nabc\nABC\nx-y-z")
-p = p + check_ok("arr_helpers", "a = [30, 10, 20]\nsort(a)\nout a\nout pop(a)\nout slice([1, 2, 3, 4], 1, 3)\nb = [\"c\", \"a\", \"b\"]\nsort(b)\nout b\n", "[10, 20, 30]\n30\n[2, 3]\n[\"a\", \"b\", \"c\"]")
-p = p + check_ok("fs_helpers", "mkdir(\".test_dir\")\nout is_dir(\".test_dir\")\nwrite_file(\".test_dir/a.txt\", \"1\")\nout list_dir(\".test_dir\")\nrm(\".test_dir/a.txt\")\nrm(\".test_dir\")\nout is_dir(\".test_dir\")\n", "1\n[\"a.txt\"]\n0")
-
-# v0.7.0 Stage 2 tests: 2D framebuffer, float coords, BMP output
-p = p + check_ok("gfx_2d_bmp", "win_open(64, 48, \"Test\")\nwin_clear(rgb(16, 24, 40))\nwin_color(rgb(255, 100, 50))\nwin_rect(4.5, 4.5, 20, 12)\nwin_color(rgb(80, 220, 120))\nwin_circle(40.2, 24.8, 10)\nwin_line(0, 0, 63, 47)\nwin_text(4, 34, \"QO 0.7\", 1)\nwin_present()\nout win_save(\".test_frame.bmp\")\nout file_exists(\".test_frame.bmp\")\nout key_down(\"esc\")\nout mouse_down()\nrm(\".test_frame.bmp\")\n", "1\n1\n0\n0")
-
-# v0.7.0 Stage 3 tests: persistent KV DB, binary I/O, async spawn
-p = p + check_ok("kv_persist", "rm(\".test_kv.db\")\ndb = kv_open(\".test_kv.db\")\nkv_set(db, \"user\", \"Alex\")\nkv_set(db, \"score\", 420)\ndb2 = kv_open(\".test_kv.db\")\nout kv_get(db2, \"user\")\nout kv_get(db2, \"score\")\nout kv_has(db2, \"user\")\nkv_del(db2, \"user\")\nout kv_has(db2, \"user\")\nrm(\".test_kv.db\")\n", "Alex\n420\n1\n0")
-p = p + check_ok("binary_io", "b = [0, 65, 255, 10, 42]\nwrite_bytes(\".test_bin.dat\", b)\nb2 = read_bytes(\".test_bin.dat\")\nout b2\nrm(\".test_bin.dat\")\n", "[0, 65, 255, 10, 42]")
-p = p + check_ok("async_spawn", "t1 = spawn(\"echo hello_bg\")\nt2 = spawn(\"echo world_bg\")\nout task_wait(t1)\nout task_wait(t2)\nout task_done(t1)\n", "hello_bg\nworld_bg\n1")
-
-# v0.7.0 Stage 4 test: qotro build standalone executable
-write_file(".test_app.qo", "a = args()\nout \"app:\" + a[0]\nout 10 ~> 20\n")
-b_out = exec("./qotro build .test_app.qo -o .test_app_bin 2>&1")
-r_out = exec("./.test_app_bin ok 2>&1")
-if contains(b_out, "Built standalone executable") and r_out == "app:ok\n15" {
-    out "OK   [qotro_build_standalone]"
-    p = p + 1
-} else {
-    out "FAIL [qotro_build_standalone] build=" + b_out + " run=" + r_out
-}
+;; 14. Multi-file link + QVFS standalone build with --asset (original files deleted!)
+write_file(".test_lib.qo", "q'(n) => n * 6 => sextuple\n")
+write_file(".test_asset.txt", "STAR-DATA-42")
+write_file(".test_app.qo", "link \".test_lib.qo\"\n~>> sextuple(7)\n~>> read_file(\".test_asset.txt\")\n~>> args()\n")
+b_out := exec("./qotro build .test_app.qo -o .test_app_bin --asset .test_asset.txt 2>&1")
+rm(".test_lib.qo")
+rm(".test_asset.txt")
 rm(".test_app.qo")
+r_out := exec("./.test_app_bin ok 2>&1")
 rm(".test_app_bin")
+total += 1
+? contains(b_out, "3 file(s) bundled") && r_out == "42\nSTAR-DATA-42\n[\"ok\"]" {
+    ~>> "OK   [qvfs_build_link_asset]"
+    passed += 1
+} ! {
+    ~>> "FAIL [qvfs_build_link_asset] build=${b_out} run=${r_out}"
+}
 
-# Error & line-number tests
-p = p + check_err("err_str_minus_int", "i = \"arbuz\"\nout i - 2\n", "[line 2] Type error")
-p = p + check_err("err_str_cmp_int", "out \"a\" == 1\n", "[line 1] Type error")
-p = p + check_err("err_wrong_argc", "fn add(a, b) { return a + b }\nout add(1)\n", "expects 2 arg")
-p = p + check_err("err_unclosed_str", "s = \"oops\n", "[line 1] Syntax error: unterminated string")
-p = p + check_err("err_arr_type", "a = [1, 2]\na[0] = \"x\"\n", "[line 2] Type error")
-p = p + check_err("err_undeclared", "i = str(arbuz)\n", "[line 1] Error: undefined variable")
-p = p + check_err("err_break_outside", "break\n", "[line 1] Syntax error: 'break' outside loop")
-p = p + check_err("err_for_non_arr", "for x in 123 { out x }\n", "[line 1] Type error")
+;; 15. Automatic GC stress test (250k allocations with zero manual frees)
+check_ok("gc_stress_250k",
+    "sum := 0\n@ i <- 0..250000 {\n  s := \"k_\${i}\"\n  a := [i, i + 1]\n  sum += a[0]\n}\n~>> sum\n~>> gc_stats().collections > 0",
+    "31249875000\ntrue")
 
-exec("rm -f .test_tmp.qo .test_mod.qo .test_args.qo t_io.txt")
-out "\nTotal: " + p + "/97 passed"
+;; 16. Diagnostics & compile errors with [file:line:col] + caret
+check_err("err_const_reassign", "X ::= 10\nX = 20\n", "cannot reassign constant 'X'")
+check_err("err_undef_var", "~>> nope_var\n", "undefined variable 'nope_var'")
+check_err("err_wrong_argc", "q'(a, b) => a + b => add\n~>> add(1)\n", "expects 2..2 arg")
+check_err("err_stop_outside", "stop\n", "'stop' outside orbit loop")
+check_err("err_unclosed_str", "s := \"oops\n", "unterminated string literal")
+check_err("err_type_mismatch", "q'(x: int) => x => f\n~>> f(\"bad\")\n", "Type error")
+check_err("err_caret_present", "s := \"oops\n", "^")
+
+rm(".test_tmp.qo")
+~>> "\nTotal: ${passed}/${total} passed"
+? passed != total { fault "test failures detected" }
