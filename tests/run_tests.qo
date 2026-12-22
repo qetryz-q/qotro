@@ -86,6 +86,35 @@ p = p + check_ok("ames_remap", "out ames(10, 20, 13)\nout mes(200, 400, ames(0, 
 p = p + check_ok("mes_midpoint_op", "out 10 ~> 20\nout 1.0 ~> 2.0\nout 0 ~> 100 ~> 200\n", "15\n1.5\n125")
 p = p + check_ok("fn_float_param", "fn half(x: float) { return x / 2.0 }\nout half(9.0)\nm = map()\nm[\"pi\"] = 3.14\nout m[\"pi\"]\n", "4.5\n3.14")
 
+# v0.7.0 Stage 1 tests: struct, try/catch, math, strings, arrays, fs
+p = p + check_ok("struct_basic", "struct Vec2 { x: float, y: float }\nstruct Hero { name: str, pos: Vec2, hp: int }\nfn mv(h: Hero, dx: float) { h.pos.x = h.pos.x + dx }\nh = Hero(\"Ada\", Vec2(1.5, 2), 100)\nmv(h, 2.5)\nh.hp = h.hp - 10\nout h\nout h.pos.x\nout h.hp\n", "Hero{name: \"Ada\", pos: Vec2{...}, hp: 90}\n4\n90")
+p = p + check_ok("try_catch_throw", "fn boom(x) { if x < 0 { throw \"neg\" }\nreturn x * 2 }\ntry { out boom(4)\nout boom(-1)\nout 999 } catch e { out \"err:\" + e }\n", "8\nerr:neg")
+p = p + check_ok("math_trig_pow", "out round(sin(1.5707963) * 100)\nout round(cos(0) * 100)\nout round(atan2(1, 1) * 100)\nout pow(2, 10)\nout floor(3.9)\nout ceil(3.1)\nout round(3.6)\n", "100\n100\n79\n1024\n3\n4\n4")
+p = p + check_ok("str_helpers", "out substr(\"Hello Q'otro\", 6, 6)\nout index_of(\"Hello Q'otro\", \"Q'otro\")\nout trim(\"  ok  \")\nout lower(\"ABc\")\nout upper(\"abC\")\nout join([\"x\", \"y\", \"z\"], \"-\")\n", "Q'otro\n6\nok\nabc\nABC\nx-y-z")
+p = p + check_ok("arr_helpers", "a = [30, 10, 20]\nsort(a)\nout a\nout pop(a)\nout slice([1, 2, 3, 4], 1, 3)\nb = [\"c\", \"a\", \"b\"]\nsort(b)\nout b\n", "[10, 20, 30]\n30\n[2, 3]\n[\"a\", \"b\", \"c\"]")
+p = p + check_ok("fs_helpers", "mkdir(\".test_dir\")\nout is_dir(\".test_dir\")\nwrite_file(\".test_dir/a.txt\", \"1\")\nout list_dir(\".test_dir\")\nrm(\".test_dir/a.txt\")\nrm(\".test_dir\")\nout is_dir(\".test_dir\")\n", "1\n[\"a.txt\"]\n0")
+
+# v0.7.0 Stage 2 tests: 2D framebuffer, float coords, BMP output
+p = p + check_ok("gfx_2d_bmp", "win_open(64, 48, \"Test\")\nwin_clear(rgb(16, 24, 40))\nwin_color(rgb(255, 100, 50))\nwin_rect(4.5, 4.5, 20, 12)\nwin_color(rgb(80, 220, 120))\nwin_circle(40.2, 24.8, 10)\nwin_line(0, 0, 63, 47)\nwin_text(4, 34, \"QO 0.7\", 1)\nwin_present()\nout win_save(\".test_frame.bmp\")\nout file_exists(\".test_frame.bmp\")\nout key_down(\"esc\")\nout mouse_down()\nrm(\".test_frame.bmp\")\n", "1\n1\n0\n0")
+
+# v0.7.0 Stage 3 tests: persistent KV DB, binary I/O, async spawn
+p = p + check_ok("kv_persist", "rm(\".test_kv.db\")\ndb = kv_open(\".test_kv.db\")\nkv_set(db, \"user\", \"Alex\")\nkv_set(db, \"score\", 420)\ndb2 = kv_open(\".test_kv.db\")\nout kv_get(db2, \"user\")\nout kv_get(db2, \"score\")\nout kv_has(db2, \"user\")\nkv_del(db2, \"user\")\nout kv_has(db2, \"user\")\nrm(\".test_kv.db\")\n", "Alex\n420\n1\n0")
+p = p + check_ok("binary_io", "b = [0, 65, 255, 10, 42]\nwrite_bytes(\".test_bin.dat\", b)\nb2 = read_bytes(\".test_bin.dat\")\nout b2\nrm(\".test_bin.dat\")\n", "[0, 65, 255, 10, 42]")
+p = p + check_ok("async_spawn", "t1 = spawn(\"echo hello_bg\")\nt2 = spawn(\"echo world_bg\")\nout task_wait(t1)\nout task_wait(t2)\nout task_done(t1)\n", "hello_bg\nworld_bg\n1")
+
+# v0.7.0 Stage 4 test: qotro build standalone executable
+write_file(".test_app.qo", "a = args()\nout \"app:\" + a[0]\nout 10 ~> 20\n")
+b_out = exec("./qotro build .test_app.qo -o .test_app_bin 2>&1")
+r_out = exec("./.test_app_bin ok 2>&1")
+if contains(b_out, "Built standalone executable") and r_out == "app:ok\n15" {
+    out "OK   [qotro_build_standalone]"
+    p = p + 1
+} else {
+    out "FAIL [qotro_build_standalone] build=" + b_out + " run=" + r_out
+}
+rm(".test_app.qo")
+rm(".test_app_bin")
+
 # Error & line-number tests
 p = p + check_err("err_str_minus_int", "i = \"arbuz\"\nout i - 2\n", "[line 2] Type error")
 p = p + check_err("err_str_cmp_int", "out \"a\" == 1\n", "[line 1] Type error")
@@ -97,4 +126,4 @@ p = p + check_err("err_break_outside", "break\n", "[line 1] Syntax error: 'break
 p = p + check_err("err_for_non_arr", "for x in 123 { out x }\n", "[line 1] Type error")
 
 exec("rm -f .test_tmp.qo .test_mod.qo .test_args.qo t_io.txt")
-out "\nTotal: " + p + "/76 passed"
+out "\nTotal: " + p + "/97 passed"

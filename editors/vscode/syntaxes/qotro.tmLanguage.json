@@ -2,26 +2,21 @@
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
   "name": "Q'otro",
   "scopeName": "source.qotro",
-  "fileTypes": [
-    "qo"
-  ],
+  "fileTypes": ["qo"],
   "patterns": [
     { "include": "#comments" },
     { "include": "#strings" },
+    { "include": "#numbers" },
     { "include": "#keywords" },
     { "include": "#types" },
     { "include": "#builtins" },
-    { "include": "#numbers" },
     { "include": "#operators" },
     { "include": "#functions" }
   ],
   "repository": {
     "comments": {
       "patterns": [
-        {
-          "name": "comment.line.number-sign.qotro",
-          "match": "#.*$"
-        }
+        { "name": "comment.line.number-sign.qotro", "match": "#.*$" }
       ]
     },
     "strings": {
@@ -29,86 +24,58 @@
       "begin": "\"",
       "end": "\"",
       "patterns": [
-        {
-          "name": "constant.character.escape.qotro",
-          "match": "\\\\."
-        }
+        { "name": "constant.character.escape.qotro", "match": "\\\\." }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.float.qotro", "match": "\\b\\d+\\.\\d+\\b" },
+        { "name": "constant.numeric.integer.qotro", "match": "\\b\\d+\\b" }
       ]
     },
     "keywords": {
       "patterns": [
         {
           "name": "keyword.control.qotro",
-          "match": "\\b(if|else|loop|for|in|break|continue|return|import)\\b"
-        },
-        {
-          "name": "storage.type.function.qotro",
-          "match": "\\b(fn)\\b"
-        },
-        {
-          "name": "keyword.operator.logical.qotro",
-          "match": "\\b(and|or|not)\\b"
+          "match": "\\b(if|else|loop|for|in|break|continue|fn|return|import|out|struct|try|catch|throw)\\b"
         },
         {
           "name": "constant.language.boolean.qotro",
           "match": "\\b(true|false)\\b"
         },
         {
-          "name": "support.function.builtin.qotro",
-          "match": "\\b(out)\\b"
+          "name": "keyword.operator.logical.qotro",
+          "match": "\\b(and|or|not)\\b"
         }
       ]
     },
     "types": {
       "patterns": [
         {
-          "name": "storage.type.primitive.qotro",
-          "match": "(?<=:\\s*)\\b(int|str|arr|map|float)\\b"
+          "name": "storage.type.qotro",
+          "match": "\\b(int|float|str|arr|map)\\b"
         }
       ]
     },
     "builtins": {
       "patterns": [
         {
-          "name": "support.function.qotro",
-          "match": "\\b(mes|ames|float|int|fnum|outs|cat|str|num|slen|contains|replace|split|arr|len|push|map|mset|mget|mhas|mdel|mlen|mkeys|read_file|write_file|file_exists|json_get|json_num|json_float|json_esc|http_get|http_post|http_listen|http_accept|http_method|http_path|http_body|http_send|http_send_status|exec|args|env|mem_mark|mem_reset|time_ms|sleep|rand|abs|min|max|clamp|sqrt)\\b"
-        }
-      ]
-    },
-    "numbers": {
-      "patterns": [
-        {
-          "name": "constant.numeric.float.qotro",
-          "match": "\\b\\d+\\.\\d+\\b"
-        },
-        {
-          "name": "constant.numeric.integer.qotro",
-          "match": "\\b\\d+\\b"
+          "name": "support.function.builtin.qotro",
+          "match": "\\b(mes|ames|sin|cos|atan2|pow|floor|ceil|round|len|push|pop|slice|sort|cat|num|fnum|slen|contains|replace|split|substr|index_of|trim|lower|upper|join|read_file|write_file|file_exists|read_bytes|write_bytes|list_dir|mkdir|rm|is_dir|json_get|json_num|json_float|json_esc|http_get|http_post|http_listen|http_accept|http_method|http_path|http_body|http_send|http_send_status|mget|mset|mhas|mdel|mlen|mkeys|kv_open|kv_set|kv_get|kv_has|kv_del|kv_keys|args|env|exec|spawn|task_done|task_wait|mem_mark|mem_reset|time_ms|sleep|rand|abs|min|max|clamp|sqrt|rgb|win_open|win_poll|win_clear|win_color|win_pixel|win_rect|win_circle|win_line|win_text|win_present|win_save|key_down|mouse_x|mouse_y|mouse_down|app_window)\\b"
         }
       ]
     },
     "operators": {
       "patterns": [
-        {
-          "name": "keyword.operator.pipe.qotro",
-          "match": "\\|>|~>"
-        },
-        {
-          "name": "keyword.operator.comparison.qotro",
-          "match": "==|!=|<=|>=|<|>"
-        },
-        {
-          "name": "keyword.operator.arithmetic.qotro",
-          "match": "[+\\-*/%=]"
-        }
+        { "name": "keyword.operator.pipe.qotro", "match": "\\|>" },
+        { "name": "keyword.operator.mesorithm.qotro", "match": "~>" },
+        { "name": "keyword.operator.comparison.qotro", "match": "==|!=|<=|>=|<|>" },
+        { "name": "keyword.operator.arithmetic.qotro", "match": "[+\\-*/%=]" }
       ]
     },
     "functions": {
       "patterns": [
-        {
-          "name": "entity.name.function.qotro",
-          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()"
-        }
+        { "name": "entity.name.function.qotro", "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()" }
       ]
     }
   }

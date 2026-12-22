@@ -13,7 +13,7 @@
             <Keywords name="Numbers, suffix1"></Keywords>
             <Keywords name="Numbers, suffix2"></Keywords>
             <Keywords name="Numbers, range"></Keywords>
-            <Keywords name="Operators1">|&gt; ~&gt; == != &lt;= &gt;= + - * / % = &lt; &gt; ( ) { } [ ] , :</Keywords>
+            <Keywords name="Operators1">|&gt; ~&gt; == != &lt;= &gt;= + - * / % = &lt; &gt; ( ) { } [ ] , : .</Keywords>
             <Keywords name="Operators2"></Keywords>
             <Keywords name="Folders in code1, open">{</Keywords>
             <Keywords name="Folders in code1, middle"></Keywords>
@@ -24,9 +24,9 @@
             <Keywords name="Folders in comment, open"></Keywords>
             <Keywords name="Folders in comment, middle"></Keywords>
             <Keywords name="Folders in comment, close"></Keywords>
-            <Keywords name="Keywords1">fn return if else loop for in break continue import out and or not</Keywords>
+            <Keywords name="Keywords1">fn return if else loop for in break continue import out struct try catch throw and or not</Keywords>
             <Keywords name="Keywords2">true false int float str arr map mes ames</Keywords>
-            <Keywords name="Keywords3">len push cat num fnum slen contains replace split read_file write_file file_exists json_get json_num json_float json_esc http_get http_post http_listen http_accept http_method http_path http_body http_send http_send_status mget mset mhas mdel mlen mkeys args env exec mem_mark mem_reset time_ms sleep rand abs min max clamp sqrt</Keywords>
+            <Keywords name="Keywords3">sin cos atan2 pow floor ceil round len push pop slice sort cat num fnum slen contains replace split substr index_of trim lower upper join read_file write_file file_exists read_bytes write_bytes list_dir mkdir rm is_dir json_get json_num json_float json_esc http_get http_post http_listen http_accept http_method http_path http_body http_send http_send_status mget mset mhas mdel mlen mkeys kv_open kv_set kv_get kv_has kv_del kv_keys args env exec spawn task_done task_wait mem_mark mem_reset time_ms sleep rand abs min max clamp sqrt rgb win_open win_poll win_clear win_color win_pixel win_rect win_circle win_line win_text win_present win_save key_down mouse_x mouse_y mouse_down app_window</Keywords>
             <Keywords name="Keywords4"></Keywords>
             <Keywords name="Keywords5"></Keywords>
             <Keywords name="Keywords6"></Keywords>

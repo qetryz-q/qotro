@@ -33,12 +33,15 @@ typedef SOCKET q_sock_t;
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <pthread.h>
 #define q_close_sock close
 typedef int q_sock_t;
 #define Q_BAD_SOCK (-1)
 #endif
 
-#define QOTRO_VERSION "0.6.3"
+#define QOTRO_VERSION "0.7.0"
 
 /* ===== LEXER ===== */
 
@@ -52,7 +55,8 @@ typedef enum {
     TOK_EQ, TOK_EQEQ, TOK_NEQ, TOK_LT, TOK_GT, TOK_LE, TOK_GE,
     TOK_PIPE, TOK_MES,
     TOK_LPAREN, TOK_RPAREN, TOK_LBRACE, TOK_RBRACE,
-    TOK_LBRACKET, TOK_RBRACKET, TOK_COMMA, TOK_COLON
+    TOK_LBRACKET, TOK_RBRACKET, TOK_COMMA, TOK_COLON, TOK_DOT,
+    TOK_STRUCT, TOK_TRY, TOK_CATCH, TOK_THROW
 } QTokType;
 
 typedef struct {
@@ -159,6 +163,10 @@ static void next_tok(void) {
         else if (cur.len == 3 && !memcmp(cur.start, "and", 3)) cur.type = TOK_AND;
         else if (cur.len == 2 && !memcmp(cur.start, "or", 2)) cur.type = TOK_OR;
         else if (cur.len == 3 && !memcmp(cur.start, "not", 3)) cur.type = TOK_NOT;
+        else if (cur.len == 6 && !memcmp(cur.start, "struct", 6)) cur.type = TOK_STRUCT;
+        else if (cur.len == 3 && !memcmp(cur.start, "try", 3)) cur.type = TOK_TRY;
+        else if (cur.len == 5 && !memcmp(cur.start, "catch", 5)) cur.type = TOK_CATCH;
+        else if (cur.len == 5 && !memcmp(cur.start, "throw", 5)) cur.type = TOK_THROW;
         else cur.type = TOK_IDENT;
         return;
     }
@@ -176,6 +184,7 @@ static void next_tok(void) {
     else if (c == ']') cur.type = TOK_RBRACKET;
     else if (c == ',') cur.type = TOK_COMMA;
     else if (c == ':') cur.type = TOK_COLON;
+    else if (c == '.') cur.type = TOK_DOT;
     else if (c == '<') { if (*src == '=') { src++; cur.type = TOK_LE; } else cur.type = TOK_LT; }
     else if (c == '>') { if (*src == '=') { src++; cur.type = TOK_GE; } else cur.type = TOK_GT; }
     else if (c == '=') { if (*src == '=') { src++; cur.type = TOK_EQEQ; } else cur.type = TOK_EQ; }
@@ -207,7 +216,7 @@ typedef enum {
     OP_JMP, OP_JZ, OP_CALL, OP_RET,
     OP_BUILTIN, OP_ARR_GET, OP_ARR_SET,
     OP_DUP, OP_POP,
-    OP_OUT, OP_HALT
+    OP_OUT, OP_TRY, OP_ENDTRY, OP_THROW, OP_HALT
 } Op;
 
 typedef enum {
@@ -227,7 +236,20 @@ typedef enum {
     BI_ARGS, BI_ENV,
     BI_I2F, BI_F2I, BI_FOP, BI_FNEG, BI_FSTR, BI_FNUM, BI_FOUT, BI_FCAT, BI_OUT_ARRF,
     BI_FSQRT, BI_FABS, BI_FMIN, BI_FMAX, BI_FCLAMP, BI_JSON_FLOAT,
-    BI_MES, BI_AMES
+    BI_MES, BI_AMES,
+    BI_SIN, BI_COS, BI_ATAN2, BI_POW, BI_FLOOR, BI_CEIL, BI_ROUND,
+    BI_SUBSTR, BI_INDEX_OF, BI_TRIM, BI_LOWER, BI_UPPER, BI_JOIN,
+    BI_POP_ARR, BI_SLICE, BI_SORT_I, BI_SORT_F, BI_SORT_S,
+    BI_LIST_DIR, BI_MKDIR, BI_RM, BI_IS_DIR,
+    BI_OUT_STRUCT,
+    BI_RGB, BI_WIN_OPEN, BI_WIN_POLL, BI_WIN_CLEAR, BI_WIN_COLOR,
+    BI_WIN_PIXEL, BI_WIN_RECT, BI_WIN_CIRCLE, BI_WIN_LINE, BI_WIN_TEXT,
+    BI_WIN_PRESENT, BI_WIN_SAVE,
+    BI_KEY_DOWN, BI_MOUSE_X, BI_MOUSE_Y, BI_MOUSE_DOWN,
+    BI_APP_WINDOW,
+    BI_KV_OPEN, BI_KV_SET, BI_KV_GET, BI_KV_HAS, BI_KV_DEL, BI_KV_KEYS,
+    BI_READ_BYTES, BI_WRITE_BYTES,
+    BI_SPAWN, BI_TASK_DONE, BI_TASK_WAIT
 } BuiltinId;
 
 /* ===== BUILT-IN RUNTIME (ARRAYS, STRINGS, MAPS, FILES, JSON, HTTP) ===== */
@@ -840,6 +862,779 @@ static int q_http_send_status(int rid, int status, int ctype_id, int body_id) {
     return blen;
 }
 
+
+/* ===== PURE-C MATH (NO -lm) ===== */
+static float q_fsin(float x) {
+    const float PI = 3.14159265358979323846f;
+    const float TWO_PI = 6.28318530717958647692f;
+    int k = (int)(x / TWO_PI);
+    x -= (float)k * TWO_PI;
+    if (x > PI) x -= TWO_PI;
+    if (x < -PI) x += TWO_PI;
+    if (x > PI * 0.5f) x = PI - x;
+    if (x < -PI * 0.5f) x = -PI - x;
+    float x2 = x * x;
+    return x * (1.0f - x2 * (0.16666667f - x2 * (0.008333331f - x2 * 0.000198409f)));
+}
+
+static float q_fcos(float x) {
+    return q_fsin(x + 1.5707963267948966f);
+}
+
+static float q_fatan_unit(float z) {
+    float z2 = z * z;
+    return z * (0.9998660f - z2 * (0.3302995f - z2 * (0.1801410f - z2 * (0.0851330f - z2 * 0.0208351f))));
+}
+
+static float q_fatan2(float y, float x) {
+    const float PI = 3.14159265358979323846f;
+    const float HALF_PI = 1.5707963267948966f;
+    if (x == 0.0f) {
+        if (y > 0.0f) return HALF_PI;
+        if (y < 0.0f) return -HALF_PI;
+        return 0.0f;
+    }
+    float ay = y < 0.0f ? -y : y;
+    float ax = x < 0.0f ? -x : x;
+    float a;
+    if (ay <= ax) a = q_fatan_unit(ay / ax);
+    else a = HALF_PI - q_fatan_unit(ax / ay);
+    if (x < 0.0f) a = PI - a;
+    return (y < 0.0f) ? -a : a;
+}
+
+static float q_fln(float x) {
+    if (x <= 0.0f) return 0.0f;
+    int e = 0;
+    while (x >= 2.0f) { x *= 0.5f; e++; }
+    while (x < 1.0f) { x *= 2.0f; e--; }
+    float y = (x - 1.0f) / (x + 1.0f);
+    float y2 = y * y;
+    float sum = y * (2.0f + y2 * (0.66666667f + y2 * (0.4f + y2 * (0.2857143f + y2 * 0.2222222f))));
+    return sum + (float)e * 0.6931471805599453f;
+}
+
+static float q_fexp(float x) {
+    if (x > 88.0f) x = 88.0f;
+    if (x < -88.0f) return 0.0f;
+    const float INV_LN2 = 1.4426950408889634f;
+    const float LN2 = 0.6931471805599453f;
+    int k = (int)(x * INV_LN2 + (x >= 0.0f ? 0.5f : -0.5f));
+    float r = x - (float)k * LN2;
+    float p = 1.0f + r * (1.0f + r * (0.5f + r * (0.16666667f + r * (0.04166667f + r * 0.00833333f))));
+    if (k >= 0) { while (k-- > 0) p *= 2.0f; }
+    else { while (k++ < 0) p *= 0.5f; }
+    return p;
+}
+
+static float q_fpow(float base, float ex) {
+    if (ex == 0.0f) return 1.0f;
+    int ie = (int)ex;
+    if ((float)ie == ex && ie >= -64 && ie <= 64) {
+        float res = 1.0f, b = base;
+        int n = ie < 0 ? -ie : ie;
+        while (n > 0) {
+            if (n & 1) res *= b;
+            b *= b;
+            n >>= 1;
+        }
+        return ie < 0 ? (res == 0.0f ? 0.0f : 1.0f / res) : res;
+    }
+    if (base <= 0.0f) return 0.0f;
+    return q_fexp(ex * q_fln(base));
+}
+
+static int q_ffloor(float x) { int i = (int)x; return (x < (float)i) ? i - 1 : i; }
+static int q_fceil(float x)  { int i = (int)x; return (x > (float)i) ? i + 1 : i; }
+static int q_fround(float x) { return (int)(x >= 0.0f ? x + 0.5f : x - 0.5f); }
+
+/* ===== EXTRA STRINGS, ARRAYS & FILESYSTEM ===== */
+static int q_str_substr(int sid, int start, int length) {
+    const char *s = q_cstr(sid);
+    int n = (int)strlen(s);
+    if (start < 0) start = 0;
+    if (start >= n || length <= 0) return q_str_new("", 0);
+    if (start + length > n) length = n - start;
+    return q_str_new(s + start, length);
+}
+
+static int q_str_index_of(int sid, int subid) {
+    const char *s = q_cstr(sid), *sub = q_cstr(subid);
+    if (!sub[0]) return 0;
+    const char *p = strstr(s, sub);
+    return p ? (int)(p - s) : -1;
+}
+
+static int q_str_trim(int sid) {
+    const char *s = q_cstr(sid);
+    int n = (int)strlen(s), a = 0, b = n;
+    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) a++;
+    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) b--;
+    return q_str_new(s + a, b - a);
+}
+
+static int q_str_case(int sid, int up) {
+    const char *s = q_cstr(sid);
+    int n = (int)strlen(s);
+    char *buf = malloc((size_t)n + 1);
+    if (!buf) { perror("malloc"); exit(1); }
+    for (int i = 0; i < n; i++)
+        buf[i] = (char)(up ? toupper((unsigned char)s[i]) : tolower((unsigned char)s[i]));
+    buf[n] = '\0';
+    int r = q_str_new(buf, n);
+    free(buf);
+    return r;
+}
+
+static int q_str_join(int aid, int sepid) {
+    if (aid < 0 || aid >= q_acount) return q_str_new("", 0);
+    QArray *a = &q_arrays[aid];
+    const char *sep = q_cstr(sepid);
+    int seplen = (int)strlen(sep);
+    int total = 0;
+    for (int i = 0; i < a->len; i++) {
+        total += (int)strlen(q_cstr(a->data[i]));
+        if (i + 1 < a->len) total += seplen;
+    }
+    char *buf = malloc((size_t)total + 1);
+    if (!buf) { perror("malloc"); exit(1); }
+    int pos = 0;
+    for (int i = 0; i < a->len; i++) {
+        const char *p = q_cstr(a->data[i]);
+        int pl = (int)strlen(p);
+        memcpy(buf + pos, p, (size_t)pl); pos += pl;
+        if (i + 1 < a->len && seplen > 0) { memcpy(buf + pos, sep, (size_t)seplen); pos += seplen; }
+    }
+    buf[pos] = '\0';
+    int r = q_str_new(buf, pos);
+    free(buf);
+    return r;
+}
+
+static int q_arr_pop(int id) {
+    if (id < 0 || id >= q_acount || q_arrays[id].len <= 0) return 0;
+    return q_arrays[id].data[--q_arrays[id].len];
+}
+
+static int q_arr_slice(int id, int start, int end) {
+    int out_id = q_arr_new(0);
+    if (id < 0 || id >= q_acount) return out_id;
+    QArray *a = &q_arrays[id];
+    if (start < 0) start = 0;
+    if (end > a->len) end = a->len;
+    for (int i = start; i < end; i++) q_arr_push(out_id, a->data[i]);
+    return out_id;
+}
+
+static int q_cmp_int(const void *a, const void *b) {
+    int x = *(const int *)a, y = *(const int *)b;
+    return (x > y) - (x < y);
+}
+static int q_cmp_float(const void *a, const void *b) {
+    float x = q_bits2f(*(const int *)a), y = q_bits2f(*(const int *)b);
+    return (x > y) - (x < y);
+}
+static int q_cmp_str(const void *a, const void *b) {
+    return strcmp(q_cstr(*(const int *)a), q_cstr(*(const int *)b));
+}
+
+static int q_arr_sort(int id, int mode) {
+    if (id < 0 || id >= q_acount) return id;
+    QArray *a = &q_arrays[id];
+    if (a->len > 1) {
+        if (mode == 0) qsort(a->data, (size_t)a->len, sizeof(int), q_cmp_int);
+        else if (mode == 1) qsort(a->data, (size_t)a->len, sizeof(int), q_cmp_float);
+        else qsort(a->data, (size_t)a->len, sizeof(int), q_cmp_str);
+    }
+    return id;
+}
+
+static int q_fs_list_dir(int path_id) {
+    int aid = q_arr_new(0);
+    const char *path = q_cstr(path_id);
+    if (!path[0]) path = ".";
+#ifdef _WIN32
+    char pat[1024];
+    snprintf(pat, sizeof(pat), "%s\\*", path);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (strcmp(fd.cFileName, ".") != 0 && strcmp(fd.cFileName, "..") != 0)
+                q_arr_push(aid, q_str_new(fd.cFileName, (int)strlen(fd.cFileName)));
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+#else
+    DIR *dp = opendir(path);
+    if (dp) {
+        struct dirent *de;
+        while ((de = readdir(dp)) != NULL) {
+            if (strcmp(de->d_name, ".") != 0 && strcmp(de->d_name, "..") != 0)
+                q_arr_push(aid, q_str_new(de->d_name, (int)strlen(de->d_name)));
+        }
+        closedir(dp);
+    }
+#endif
+    return aid;
+}
+
+static int q_fs_mkdir(int path_id) {
+    const char *p = q_cstr(path_id);
+#ifdef _WIN32
+    return CreateDirectoryA(p, NULL) ? 1 : 0;
+#else
+    return mkdir(p, 0755) == 0 ? 1 : 0;
+#endif
+}
+
+static int q_fs_rm(int path_id) {
+    const char *p = q_cstr(path_id);
+#ifdef _WIN32
+    if (DeleteFileA(p)) return 1;
+    if (RemoveDirectoryA(p)) return 1;
+    return 0;
+#else
+    return remove(p) == 0 ? 1 : 0;
+#endif
+}
+
+static int q_fs_is_dir(int path_id) {
+    const char *p = q_cstr(path_id);
+#ifdef _WIN32
+    DWORD attr = GetFileAttributesA(p);
+    return (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) ? 1 : 0;
+#else
+    struct stat st;
+    return (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) ? 1 : 0;
+#endif
+}
+
+static void q_out_struct_val(int sid, int aid);
+
+
+/* ===== 2D GRAPHICS, WINDOW (WIN32 GDI/DIB) & APP_WINDOW ===== */
+static uint32_t *q_win_fb = NULL;
+static int q_win_w = 0, q_win_h = 0;
+static uint32_t q_win_col = 0xFFFFFFu;
+static int q_win_is_open = 0;
+static unsigned char q_keys[256];
+static int q_mx = 0, q_my = 0, q_mdown = 0;
+
+/* Compact 5x7 ASCII bitmap font (chars 32..95, 5 column bytes each) */
+static const unsigned char q_font5x7[64][5] = {
+    {0x00,0x00,0x00,0x00,0x00}, /* ' ' */ {0x00,0x00,0x5F,0x00,0x00}, /* '!' */
+    {0x00,0x07,0x00,0x07,0x00}, /* '"' */ {0x14,0x7F,0x14,0x7F,0x14}, /* '#' */
+    {0x24,0x2A,0x7F,0x2A,0x12}, /* '$' */ {0x23,0x13,0x08,0x64,0x62}, /* '%' */
+    {0x36,0x49,0x55,0x22,0x50}, /* '&' */ {0x00,0x05,0x03,0x00,0x00}, /* '\'' */
+    {0x00,0x1C,0x22,0x41,0x00}, /* '(' */ {0x00,0x41,0x22,0x1C,0x00}, /* ')' */
+    {0x14,0x08,0x3E,0x08,0x14}, /* '*' */ {0x08,0x08,0x3E,0x08,0x08}, /* '+' */
+    {0x00,0x50,0x30,0x00,0x00}, /* ',' */ {0x08,0x08,0x08,0x08,0x08}, /* '-' */
+    {0x00,0x60,0x60,0x00,0x00}, /* '.' */ {0x20,0x10,0x08,0x04,0x02}, /* '/' */
+    {0x3E,0x51,0x49,0x45,0x3E}, /* '0' */ {0x00,0x42,0x7F,0x40,0x00}, /* '1' */
+    {0x42,0x61,0x51,0x49,0x46}, /* '2' */ {0x21,0x41,0x45,0x4B,0x31}, /* '3' */
+    {0x18,0x14,0x12,0x7F,0x10}, /* '4' */ {0x27,0x45,0x45,0x45,0x39}, /* '5' */
+    {0x3C,0x4A,0x49,0x49,0x30}, /* '6' */ {0x01,0x71,0x09,0x05,0x03}, /* '7' */
+    {0x36,0x49,0x49,0x49,0x36}, /* '8' */ {0x06,0x49,0x49,0x29,0x1E}, /* '9' */
+    {0x00,0x36,0x36,0x00,0x00}, /* ':' */ {0x00,0x56,0x36,0x00,0x00}, /* ';' */
+    {0x08,0x14,0x22,0x41,0x00}, /* '<' */ {0x14,0x14,0x14,0x14,0x14}, /* '=' */
+    {0x00,0x41,0x22,0x14,0x08}, /* '>' */ {0x02,0x01,0x51,0x09,0x06}, /* '?' */
+    {0x32,0x49,0x79,0x41,0x3E}, /* '@' */ {0x7E,0x11,0x11,0x11,0x7E}, /* 'A' */
+    {0x7F,0x49,0x49,0x49,0x36}, /* 'B' */ {0x3E,0x41,0x41,0x41,0x22}, /* 'C' */
+    {0x7F,0x41,0x41,0x22,0x1C}, /* 'D' */ {0x7F,0x49,0x49,0x49,0x41}, /* 'E' */
+    {0x7F,0x09,0x09,0x09,0x01}, /* 'F' */ {0x3E,0x41,0x49,0x49,0x7A}, /* 'G' */
+    {0x7F,0x08,0x08,0x08,0x7F}, /* 'H' */ {0x00,0x41,0x7F,0x41,0x00}, /* 'I' */
+    {0x20,0x40,0x41,0x3F,0x01}, /* 'J' */ {0x7F,0x08,0x14,0x22,0x41}, /* 'K' */
+    {0x7F,0x40,0x40,0x40,0x40}, /* 'L' */ {0x7F,0x02,0x0C,0x02,0x7F}, /* 'M' */
+    {0x7F,0x04,0x08,0x10,0x7F}, /* 'N' */ {0x3E,0x41,0x41,0x41,0x3E}, /* 'O' */
+    {0x7F,0x09,0x09,0x09,0x06}, /* 'P' */ {0x3E,0x41,0x51,0x21,0x5E}, /* 'Q' */
+    {0x7F,0x09,0x19,0x29,0x46}, /* 'R' */ {0x46,0x49,0x49,0x49,0x31}, /* 'S' */
+    {0x01,0x01,0x7F,0x01,0x01}, /* 'T' */ {0x3F,0x40,0x40,0x40,0x3F}, /* 'U' */
+    {0x1F,0x20,0x40,0x20,0x1F}, /* 'V' */ {0x3F,0x40,0x38,0x40,0x3F}, /* 'W' */
+    {0x63,0x14,0x08,0x14,0x63}, /* 'X' */ {0x07,0x08,0x70,0x08,0x07}, /* 'Y' */
+    {0x61,0x51,0x49,0x45,0x43}, /* 'Z' */ {0x00,0x7F,0x41,0x41,0x00}, /* '[' */
+    {0x02,0x04,0x08,0x10,0x20}, /* '\' */ {0x00,0x41,0x41,0x7F,0x00}, /* ']' */
+    {0x04,0x02,0x01,0x02,0x04}, /* '^' */ {0x40,0x40,0x40,0x40,0x40}  /* '_' */
+};
+
+#ifdef _WIN32
+static HWND q_hwnd = NULL;
+static int q_win_reg = 0;
+
+static void q_win_blit(HDC hdc) {
+    if (!q_win_fb || q_win_w <= 0 || q_win_h <= 0) return;
+    BITMAPINFO bmi;
+    memset(&bmi, 0, sizeof(bmi));
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = q_win_w;
+    bmi.bmiHeader.biHeight = -q_win_h;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    StretchDIBits(hdc, 0, 0, q_win_w, q_win_h, 0, 0, q_win_w, q_win_h,
+                  q_win_fb, &bmi, DIB_RGB_COLORS, SRCCOPY);
+}
+
+static LRESULT CALLBACK q_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+        case WM_CLOSE:
+        case WM_DESTROY:
+            q_win_is_open = 0;
+            PostQuitMessage(0);
+            return 0;
+        case WM_KEYDOWN:
+            if (wp < 256) q_keys[wp] = 1;
+            if (wp == VK_ESCAPE) { q_win_is_open = 0; DestroyWindow(hwnd); }
+            return 0;
+        case WM_KEYUP:
+            if (wp < 256) q_keys[wp] = 0;
+            return 0;
+        case WM_MOUSEMOVE:
+            q_mx = (int)(short)LOWORD(lp);
+            q_my = (int)(short)HIWORD(lp);
+            return 0;
+        case WM_LBUTTONDOWN: q_mdown = 1; return 0;
+        case WM_LBUTTONUP:   q_mdown = 0; return 0;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC hdc = BeginPaint(hwnd, &ps);
+            q_win_blit(hdc);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        default:
+            return DefWindowProcA(hwnd, msg, wp, lp);
+    }
+}
+#endif
+
+static int q_win_open(int w, int h, int title_id) {
+    if (w < 16) w = 16;
+    if (w > 2560) w = 2560;
+    if (h < 16) h = 16;
+    if (h > 1440) h = 1440;
+    free(q_win_fb);
+    q_win_fb = calloc((size_t)w * (size_t)h, sizeof(uint32_t));
+    if (!q_win_fb) { perror("calloc"); exit(1); }
+    q_win_w = w; q_win_h = h;
+    memset(q_keys, 0, sizeof(q_keys));
+    q_mx = 0; q_my = 0; q_mdown = 0;
+    q_win_is_open = 1;
+#ifdef _WIN32
+    HINSTANCE hi = GetModuleHandleA(NULL);
+    if (!q_win_reg) {
+        WNDCLASSA wc;
+        memset(&wc, 0, sizeof(wc));
+        wc.lpfnWndProc = q_wnd_proc;
+        wc.hInstance = hi;
+        wc.lpszClassName = "QotroWinClass";
+        wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
+        RegisterClassA(&wc);
+        q_win_reg = 1;
+    }
+    if (q_hwnd) { DestroyWindow(q_hwnd); q_hwnd = NULL; }
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    RECT rc = { 0, 0, w, h };
+    AdjustWindowRect(&rc, style, FALSE);
+    q_hwnd = CreateWindowExA(0, "QotroWinClass", q_cstr(title_id), style,
+                             CW_USEDEFAULT, CW_USEDEFAULT,
+                             rc.right - rc.left, rc.bottom - rc.top,
+                             NULL, NULL, hi, NULL);
+    if (q_hwnd) { ShowWindow(q_hwnd, SW_SHOW); UpdateWindow(q_hwnd); }
+#else
+    (void)title_id;
+#endif
+    return 1;
+}
+
+static int q_win_poll(void) {
+#ifdef _WIN32
+    MSG msg;
+    while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) q_win_is_open = 0;
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+#endif
+    return q_win_is_open;
+}
+
+static void q_win_put(int x, int y, uint32_t col) {
+    if (!q_win_fb || x < 0 || y < 0 || x >= q_win_w || y >= q_win_h) return;
+    q_win_fb[y * q_win_w + x] = col & 0xFFFFFFu;
+}
+
+static void q_win_clear(uint32_t col) {
+    if (!q_win_fb) return;
+    uint32_t c = col & 0xFFFFFFu;
+    int total = q_win_w * q_win_h;
+    for (int i = 0; i < total; i++) q_win_fb[i] = c;
+}
+
+static void q_win_rect(int x, int y, int w, int h) {
+    if (!q_win_fb || w <= 0 || h <= 0) return;
+    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+    int x1 = x + w > q_win_w ? q_win_w : x + w;
+    int y1 = y + h > q_win_h ? q_win_h : y + h;
+    uint32_t c = q_win_col & 0xFFFFFFu;
+    for (int py = y0; py < y1; py++) {
+        uint32_t *row = q_win_fb + py * q_win_w;
+        for (int px = x0; px < x1; px++) row[px] = c;
+    }
+}
+
+static void q_win_circle(int cx, int cy, int r) {
+    if (!q_win_fb || r <= 0) return;
+    int r2 = r * r;
+    for (int dy = -r; dy <= r; dy++) {
+        for (int dx = -r; dx <= r; dx++) {
+            if (dx * dx + dy * dy <= r2) q_win_put(cx + dx, cy + dy, q_win_col);
+        }
+    }
+}
+
+static void q_win_line(int x0, int y0, int x1, int y1) {
+    if (!q_win_fb) return;
+    int dx = x1 > x0 ? x1 - x0 : x0 - x1;
+    int sx = x0 < x1 ? 1 : -1;
+    int dy = -(y1 > y0 ? y1 - y0 : y0 - y1);
+    int sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    for (;;) {
+        q_win_put(x0, y0, q_win_col);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+static void q_win_text(int x, int y, int str_id, int scale) {
+    if (!q_win_fb) return;
+    if (scale < 1) scale = 1;
+    if (scale > 16) scale = 16;
+    const char *s = q_cstr(str_id);
+    int cx = x;
+    for (; *s; s++) {
+        int ch = (unsigned char)*s;
+        if (ch >= 'a' && ch <= 'z') ch -= 32;
+        if (ch < 32 || ch > 95) ch = '?';
+        const unsigned char *glyph = q_font5x7[ch - 32];
+        for (int col = 0; col < 5; col++) {
+            unsigned char bits = glyph[col];
+            for (int row = 0; row < 7; row++) {
+                if (bits & (1u << row)) q_win_rect(cx + col * scale, y + row * scale, scale, scale);
+            }
+        }
+        cx += 6 * scale;
+    }
+}
+
+static void q_win_present(void) {
+#ifdef _WIN32
+    if (q_hwnd) {
+        HDC hdc = GetDC(q_hwnd);
+        if (hdc) { q_win_blit(hdc); ReleaseDC(q_hwnd, hdc); }
+    }
+#endif
+}
+
+static int q_win_save_bmp(int path_id) {
+    if (!q_win_fb || q_win_w <= 0 || q_win_h <= 0) return 0;
+    FILE *f = fopen(q_cstr(path_id), "wb");
+    if (!f) return 0;
+    int row_stride = (q_win_w * 3 + 3) & ~3;
+    int img_size = row_stride * q_win_h;
+    int file_size = 54 + img_size;
+    unsigned char hdr[54];
+    memset(hdr, 0, sizeof(hdr));
+    hdr[0] = 'B'; hdr[1] = 'M';
+    hdr[2] = (unsigned char)(file_size & 255);
+    hdr[3] = (unsigned char)((file_size >> 8) & 255);
+    hdr[4] = (unsigned char)((file_size >> 16) & 255);
+    hdr[5] = (unsigned char)((file_size >> 24) & 255);
+    hdr[10] = 54; hdr[14] = 40;
+    hdr[18] = (unsigned char)(q_win_w & 255); hdr[19] = (unsigned char)((q_win_w >> 8) & 255);
+    hdr[22] = (unsigned char)(q_win_h & 255); hdr[23] = (unsigned char)((q_win_h >> 8) & 255);
+    hdr[26] = 1; hdr[28] = 24;
+    fwrite(hdr, 1, 54, f);
+    unsigned char *row = calloc((size_t)row_stride, 1);
+    if (!row) { fclose(f); return 0; }
+    for (int y = q_win_h - 1; y >= 0; y--) {
+        uint32_t *src_row = q_win_fb + y * q_win_w;
+        for (int x = 0; x < q_win_w; x++) {
+            uint32_t c = src_row[x];
+            row[x * 3 + 0] = (unsigned char)(c & 0xFFu);
+            row[x * 3 + 1] = (unsigned char)((c >> 8) & 0xFFu);
+            row[x * 3 + 2] = (unsigned char)((c >> 16) & 0xFFu);
+        }
+        fwrite(row, 1, (size_t)row_stride, f);
+    }
+    free(row);
+    fclose(f);
+    return 1;
+}
+
+static int q_key_down(int name_id) {
+    const char *k = q_cstr(name_id);
+    int vk = 0;
+    if (!k[0]) return 0;
+    if (k[1] == '\0') {
+        int ch = toupper((unsigned char)k[0]);
+        vk = ch;
+    } else if (!strcmp(k, "up")) vk = 0x26;
+    else if (!strcmp(k, "down")) vk = 0x28;
+    else if (!strcmp(k, "left")) vk = 0x25;
+    else if (!strcmp(k, "right")) vk = 0x27;
+    else if (!strcmp(k, "space")) vk = 0x20;
+    else if (!strcmp(k, "enter")) vk = 0x0D;
+    else if (!strcmp(k, "esc")) vk = 0x1B;
+    else if (!strcmp(k, "shift")) vk = 0x10;
+    else if (!strcmp(k, "ctrl")) vk = 0x11;
+    if (vk <= 0 || vk >= 256) return 0;
+#ifdef _WIN32
+    if (GetAsyncKeyState(vk) & 0x8000) return 1;
+#endif
+    return q_keys[vk] ? 1 : 0;
+}
+
+static int q_app_window(int url_id, int w, int h) {
+    const char *url = q_cstr(url_id);
+    if (w < 200) w = 960;
+    if (h < 200) h = 640;
+    char cmd[1024];
+#ifdef _WIN32
+    snprintf(cmd, sizeof(cmd),
+             "start \"\" msedge --app=\"%s\" --window-size=%d,%d 2>nul || start \"\" chrome --app=\"%s\" --window-size=%d,%d 2>nul || start \"\" \"%s\"",
+             url, w, h, url, w, h, url);
+    return system(cmd) == 0 ? 1 : 0;
+#else
+    snprintf(cmd, sizeof(cmd),
+             "(termux-open-url \"%s\" || xdg-open \"%s\") >/dev/null 2>&1 &",
+             url, url);
+    return system(cmd) == 0 ? 1 : 0;
+#endif
+}
+
+
+/* ===== PERSISTENT KV DATABASE (QKV1) ===== */
+#define MAX_KVS 64
+typedef struct {
+    char path[512];
+    int map_id;
+    int active;
+} QKV;
+static QKV q_kvs[MAX_KVS];
+static int q_kvcount = 0;
+
+static void q_kv_flush(int id) {
+    if (id < 0 || id >= q_kvcount || !q_kvs[id].active) return;
+    int mid = q_kvs[id].map_id;
+    if (mid < 0 || mid >= q_mcount) return;
+    FILE *f = fopen(q_kvs[id].path, "wb");
+    if (!f) return;
+    fwrite("QKV1", 1, 4, f);
+    QMap *m = &q_maps[mid];
+    uint32_t cnt = (uint32_t)m->len;
+    fwrite(&cnt, 4, 1, f);
+    for (int i = 0; i < m->len; i++) {
+        const char *k = q_cstr(m->entries[i].key);
+        const char *v = q_cstr(m->entries[i].val);
+        uint32_t kl = (uint32_t)strlen(k), vl = (uint32_t)strlen(v);
+        fwrite(&kl, 4, 1, f); fwrite(k, 1, kl, f);
+        fwrite(&vl, 4, 1, f); fwrite(v, 1, vl, f);
+    }
+    fclose(f);
+}
+
+static int q_kv_open(int path_id) {
+    if (q_kvcount >= MAX_KVS) return -1;
+    const char *p = q_cstr(path_id);
+    int id = q_kvcount++;
+    snprintf(q_kvs[id].path, sizeof(q_kvs[id].path), "%s", p);
+    q_kvs[id].map_id = q_map_new();
+    q_kvs[id].active = 1;
+    FILE *f = fopen(p, "rb");
+    if (f) {
+        char magic[4];
+        uint32_t cnt = 0;
+        if (fread(magic, 1, 4, f) == 4 && memcmp(magic, "QKV1", 4) == 0 && fread(&cnt, 4, 1, f) == 1) {
+            for (uint32_t i = 0; i < cnt && i < 65536; i++) {
+                uint32_t kl = 0, vl = 0;
+                if (fread(&kl, 4, 1, f) != 1 || kl > 1048576) break;
+                char *kb = malloc((size_t)kl + 1);
+                if (!kb || fread(kb, 1, kl, f) != kl) { free(kb); break; }
+                kb[kl] = '\0';
+                if (fread(&vl, 4, 1, f) != 1 || vl > 16777216) { free(kb); break; }
+                char *vb = malloc((size_t)vl + 1);
+                if (!vb || fread(vb, 1, vl, f) != vl) { free(kb); free(vb); break; }
+                vb[vl] = '\0';
+                q_map_set(q_kvs[id].map_id, q_str_new(kb, (int)kl), q_str_new(vb, (int)vl));
+                free(kb); free(vb);
+            }
+        }
+        fclose(f);
+    }
+    return id;
+}
+
+static int q_kv_set(int id, int kid, int vid) {
+    if (id < 0 || id >= q_kvcount || !q_kvs[id].active) return 0;
+    q_map_set(q_kvs[id].map_id, kid, vid);
+    q_kv_flush(id);
+    return 1;
+}
+
+static int q_kv_get(int id, int kid) {
+    if (id < 0 || id >= q_kvcount || !q_kvs[id].active) return q_str_new("", 0);
+    return q_map_get(q_kvs[id].map_id, kid);
+}
+
+static int q_kv_has(int id, int kid) {
+    if (id < 0 || id >= q_kvcount || !q_kvs[id].active) return 0;
+    return q_map_has(q_kvs[id].map_id, kid);
+}
+
+static int q_kv_del(int id, int kid) {
+    if (id < 0 || id >= q_kvcount || !q_kvs[id].active) return 0;
+    int r = q_map_del(q_kvs[id].map_id, kid);
+    if (r) q_kv_flush(id);
+    return r;
+}
+
+static int q_kv_keys(int id) {
+    if (id < 0 || id >= q_kvcount || !q_kvs[id].active) return q_arr_new(0);
+    return q_map_keys(q_kvs[id].map_id);
+}
+
+/* ===== BINARY FILE I/O ===== */
+static int q_read_bytes(int path_id) {
+    int aid = q_arr_new(0);
+    FILE *f = fopen(q_cstr(path_id), "rb");
+    if (!f) return aid;
+    unsigned char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        for (size_t i = 0; i < n; i++) q_arr_push(aid, (int)buf[i]);
+    }
+    fclose(f);
+    return aid;
+}
+
+static int q_write_bytes(int path_id, int aid) {
+    if (aid < 0 || aid >= q_acount) return 0;
+    FILE *f = fopen(q_cstr(path_id), "wb");
+    if (!f) return 0;
+    QArray *a = &q_arrays[aid];
+    unsigned char buf[4096];
+    int i = 0;
+    while (i < a->len) {
+        int chunk = a->len - i;
+        if (chunk > 4096) chunk = 4096;
+        for (int k = 0; k < chunk; k++) buf[k] = (unsigned char)(a->data[i + k] & 255);
+        fwrite(buf, 1, (size_t)chunk, f);
+        i += chunk;
+    }
+    fclose(f);
+    return 1;
+}
+
+/* ===== ASYNC BACKGROUND TASKS (OS THREADS) ===== */
+#define MAX_TASKS 64
+typedef struct {
+    char cmd[1024];
+    char *output;
+    int out_len;
+    volatile int done;
+    int active;
+#ifdef _WIN32
+    HANDLE th;
+#else
+    pthread_t th;
+#endif
+} QTask;
+static QTask q_tasks[MAX_TASKS];
+static int q_tcount = 0;
+
+static void q_task_exec_body(QTask *t) {
+    FILE *p = popen(t->cmd, "r");
+    size_t cap = 4096, len = 0;
+    char *buf = malloc(cap);
+    if (p && buf) {
+        size_t n;
+        while ((n = fread(buf + len, 1, cap - len - 1, p)) > 0) {
+            len += n;
+            if (cap - len - 1 < 1024) {
+                cap *= 2;
+                char *nb = realloc(buf, cap);
+                if (!nb) break;
+                buf = nb;
+            }
+        }
+        pclose(p);
+    }
+    if (buf) {
+        while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r')) len--;
+        buf[len] = '\0';
+    }
+    t->output = buf;
+    t->out_len = (int)len;
+    t->done = 1;
+}
+
+#ifdef _WIN32
+static DWORD WINAPI q_task_win_entry(LPVOID arg) {
+    q_task_exec_body((QTask *)arg);
+    return 0;
+}
+#else
+static void *q_task_posix_entry(void *arg) {
+    q_task_exec_body((QTask *)arg);
+    return NULL;
+}
+#endif
+
+static int q_spawn_task(int cmd_id) {
+    if (q_tcount >= MAX_TASKS) return -1;
+    int id = q_tcount++;
+    QTask *t = &q_tasks[id];
+    memset(t, 0, sizeof(*t));
+    snprintf(t->cmd, sizeof(t->cmd), "%s", q_cstr(cmd_id));
+    t->done = 0;
+    t->active = 1;
+#ifdef _WIN32
+    t->th = CreateThread(NULL, 0, q_task_win_entry, t, 0, NULL);
+    if (!t->th) { t->active = 0; t->done = 1; return -1; }
+#else
+    if (pthread_create(&t->th, NULL, q_task_posix_entry, t) != 0) { t->active = 0; t->done = 1; return -1; }
+#endif
+    return id;
+}
+
+static int q_task_done(int id) {
+    if (id < 0 || id >= q_tcount) return 1;
+    return q_tasks[id].done ? 1 : 0;
+}
+
+static int q_task_wait(int id) {
+    if (id < 0 || id >= q_tcount) return q_str_new("", 0);
+    QTask *t = &q_tasks[id];
+    if (t->active) {
+#ifdef _WIN32
+        WaitForSingleObject(t->th, INFINITE);
+        CloseHandle(t->th);
+#else
+        pthread_join(t->th, NULL);
+#endif
+        t->active = 0;
+    }
+    int sid = t->output ? q_str_new(t->output, t->out_len) : q_str_new("", 0);
+    free(t->output);
+    t->output = NULL;
+    t->out_len = 0;
+    return sid;
+}
+
 static int q_builtin(int id, int a, int b, int c, int d) {
     switch (id) {
         case BI_IN: { int v = 0; if (scanf("%d", &v) != 1) return 0; return v; }
@@ -967,6 +1762,57 @@ static int q_builtin(int id, int a, int b, int c, int d) {
             float denom = fb - fa;
             return q_f2bits(denom == 0.0f ? 0.0f : (fx - fa) / denom);
         }
+        case BI_SIN: return q_f2bits(q_fsin(q_bits2f(a)));
+        case BI_COS: return q_f2bits(q_fcos(q_bits2f(a)));
+        case BI_ATAN2: return q_f2bits(q_fatan2(q_bits2f(a), q_bits2f(b)));
+        case BI_POW: return q_f2bits(q_fpow(q_bits2f(a), q_bits2f(b)));
+        case BI_FLOOR: return q_ffloor(q_bits2f(a));
+        case BI_CEIL: return q_fceil(q_bits2f(a));
+        case BI_ROUND: return q_fround(q_bits2f(a));
+        case BI_SUBSTR: return q_str_substr(a, b, c);
+        case BI_INDEX_OF: return q_str_index_of(a, b);
+        case BI_TRIM: return q_str_trim(a);
+        case BI_LOWER: return q_str_case(a, 0);
+        case BI_UPPER: return q_str_case(a, 1);
+        case BI_JOIN: return q_str_join(a, b);
+        case BI_POP_ARR: return q_arr_pop(a);
+        case BI_SLICE: return q_arr_slice(a, b, c);
+        case BI_SORT_I: return q_arr_sort(a, 0);
+        case BI_SORT_F: return q_arr_sort(a, 1);
+        case BI_SORT_S: return q_arr_sort(a, 2);
+        case BI_LIST_DIR: return q_fs_list_dir(a);
+        case BI_MKDIR: return q_fs_mkdir(a);
+        case BI_RM: return q_fs_rm(a);
+        case BI_IS_DIR: return q_fs_is_dir(a);
+        case BI_OUT_STRUCT: q_out_struct_val(b, a); return 0;
+        case BI_RGB: return ((a & 255) << 16) | ((b & 255) << 8) | (c & 255);
+        case BI_WIN_OPEN: return q_win_open(a, b, c);
+        case BI_WIN_POLL: return q_win_poll();
+        case BI_WIN_CLEAR: q_win_clear((uint32_t)a); return 0;
+        case BI_WIN_COLOR: q_win_col = (uint32_t)a; return 0;
+        case BI_WIN_PIXEL: q_win_put(a, b, q_win_col); return 0;
+        case BI_WIN_RECT: q_win_rect(a, b, c, d); return 0;
+        case BI_WIN_CIRCLE: q_win_circle(a, b, c); return 0;
+        case BI_WIN_LINE: q_win_line(a, b, c, d); return 0;
+        case BI_WIN_TEXT: q_win_text(a, b, c, d > 0 ? d : 2); return 0;
+        case BI_WIN_PRESENT: q_win_present(); return 0;
+        case BI_WIN_SAVE: return q_win_save_bmp(a);
+        case BI_KEY_DOWN: return q_key_down(a);
+        case BI_MOUSE_X: return q_mx;
+        case BI_MOUSE_Y: return q_my;
+        case BI_MOUSE_DOWN: return q_mdown;
+        case BI_APP_WINDOW: return q_app_window(a, b, c);
+        case BI_KV_OPEN: return q_kv_open(a);
+        case BI_KV_SET: return q_kv_set(a, b, c);
+        case BI_KV_GET: return q_kv_get(a, b);
+        case BI_KV_HAS: return q_kv_has(a, b);
+        case BI_KV_DEL: return q_kv_del(a, b);
+        case BI_KV_KEYS: return q_kv_keys(a);
+        case BI_READ_BYTES: return q_read_bytes(a);
+        case BI_WRITE_BYTES: return q_write_bytes(a, b);
+        case BI_SPAWN: return q_spawn_task(a);
+        case BI_TASK_DONE: return q_task_done(a);
+        case BI_TASK_WAIT: return q_task_wait(a);
         default: return 0;
     }
 }
@@ -990,7 +1836,23 @@ static int builtin_find(const char *s, int len) {
         {"mem_mark", BI_MEM_MARK}, {"mem_reset", BI_MEM_RESET},
         {"args", BI_ARGS}, {"env", BI_ENV},
         {"float", BI_I2F}, {"int", BI_F2I}, {"fnum", BI_FNUM}, {"json_float", BI_JSON_FLOAT},
-        {"mes", BI_MES}, {"ames", BI_AMES}
+        {"mes", BI_MES}, {"ames", BI_AMES},
+        {"sin", BI_SIN}, {"cos", BI_COS}, {"atan2", BI_ATAN2}, {"pow", BI_POW},
+        {"floor", BI_FLOOR}, {"ceil", BI_CEIL}, {"round", BI_ROUND},
+        {"substr", BI_SUBSTR}, {"index_of", BI_INDEX_OF}, {"trim", BI_TRIM},
+        {"lower", BI_LOWER}, {"upper", BI_UPPER}, {"join", BI_JOIN},
+        {"pop", BI_POP_ARR}, {"slice", BI_SLICE}, {"sort", BI_SORT_I},
+        {"list_dir", BI_LIST_DIR}, {"mkdir", BI_MKDIR}, {"rm", BI_RM}, {"is_dir", BI_IS_DIR},
+        {"rgb", BI_RGB}, {"win_open", BI_WIN_OPEN}, {"win_poll", BI_WIN_POLL},
+        {"win_clear", BI_WIN_CLEAR}, {"win_color", BI_WIN_COLOR}, {"win_pixel", BI_WIN_PIXEL},
+        {"win_rect", BI_WIN_RECT}, {"win_circle", BI_WIN_CIRCLE}, {"win_line", BI_WIN_LINE},
+        {"win_text", BI_WIN_TEXT}, {"win_present", BI_WIN_PRESENT}, {"win_save", BI_WIN_SAVE},
+        {"key_down", BI_KEY_DOWN}, {"mouse_x", BI_MOUSE_X}, {"mouse_y", BI_MOUSE_Y},
+        {"mouse_down", BI_MOUSE_DOWN}, {"app_window", BI_APP_WINDOW},
+        {"kv_open", BI_KV_OPEN}, {"kv_set", BI_KV_SET}, {"kv_get", BI_KV_GET},
+        {"kv_has", BI_KV_HAS}, {"kv_del", BI_KV_DEL}, {"kv_keys", BI_KV_KEYS},
+        {"read_bytes", BI_READ_BYTES}, {"write_bytes", BI_WRITE_BYTES},
+        {"spawn", BI_SPAWN}, {"task_done", BI_TASK_DONE}, {"task_wait", BI_TASK_WAIT}
     };
     for (size_t i = 0; i < sizeof(tbl)/sizeof(tbl[0]); i++) {
         if ((int)strlen(tbl[i].name) == len && !memcmp(tbl[i].name, s, (size_t)len))
@@ -1005,7 +1867,55 @@ static int builtin_find(const char *s, int len) {
 #define MAX_LOCALS 128
 #define MAX_FNS 128
 
-typedef enum { TY_INT = 0, TY_STR = 1, TY_ARR_INT = 2, TY_ARR_STR = 3, TY_MAP = 4, TY_FLOAT = 5, TY_ARR_FLOAT = 6 } QType;
+typedef enum {
+    TY_INT = 0, TY_STR = 1, TY_ARR_INT = 2, TY_ARR_STR = 3,
+    TY_MAP = 4, TY_FLOAT = 5, TY_ARR_FLOAT = 6, TY_STRUCT_BASE = 16
+} QType;
+
+#define MAX_STRUCTS 64
+#define MAX_FIELDS 32
+typedef struct {
+    char name[32];
+    char fields[MAX_FIELDS][32];
+    QType ftypes[MAX_FIELDS];
+    int fcount;
+} StructDef;
+static StructDef q_structs[MAX_STRUCTS];
+static int q_stcount = 0;
+static int has_try_op = 0;
+
+static int qtype_is_struct(QType t) { return (int)t >= (int)TY_STRUCT_BASE; }
+static int qtype_struct_id(QType t) { return (int)t - (int)TY_STRUCT_BASE; }
+
+static int struct_find(const char *s, int len) {
+    for (int i = 0; i < q_stcount; i++)
+        if ((int)strlen(q_structs[i].name) == len && !memcmp(q_structs[i].name, s, (size_t)len)) return i;
+    return -1;
+}
+
+static int struct_field_find(int sid, const char *s, int len) {
+    StructDef *sd = &q_structs[sid];
+    for (int i = 0; i < sd->fcount; i++)
+        if ((int)strlen(sd->fields[i]) == len && !memcmp(sd->fields[i], s, (size_t)len)) return i;
+    return -1;
+}
+
+static void q_out_struct_val(int sid, int aid) {
+    if (sid < 0 || sid >= q_stcount || aid < 0 || aid >= q_acount) { printf("{}\n"); return; }
+    StructDef *sd = &q_structs[sid];
+    QArray *a = &q_arrays[aid];
+    printf("%s{", sd->name);
+    for (int i = 0; i < sd->fcount && i < a->len; i++) {
+        printf("%s%s: ", i ? ", " : "", sd->fields[i]);
+        QType ft = sd->ftypes[i];
+        int v = a->data[i];
+        if (ft == TY_STR) printf("\"%s\"", q_cstr(v));
+        else if (ft == TY_FLOAT) printf("%.6g", (double)q_bits2f(v));
+        else if (qtype_is_struct(ft)) printf("%s{...}", q_structs[qtype_struct_id(ft)].name);
+        else printf("%d", v);
+    }
+    printf("}\n");
+}
 static int code[MAX_CODE], clen = 0;
 
 typedef struct {
@@ -1037,14 +1947,17 @@ static QType builtin_ret_type(int bid) {
     if (bid == BI_CAT || bid == BI_STR || bid == BI_REPLACE ||
         bid == BI_READ_FILE || bid == BI_JSON_GET || bid == BI_HTTP_GET || bid == BI_HTTP_POST ||
         bid == BI_EXEC || bid == BI_JSON_ESC || bid == BI_HTTP_METHOD || bid == BI_HTTP_PATH ||
-        bid == BI_HTTP_BODY || bid == BI_MGET || bid == BI_ENV)
+        bid == BI_HTTP_BODY || bid == BI_MGET || bid == BI_ENV ||
+        bid == BI_SUBSTR || bid == BI_TRIM || bid == BI_LOWER || bid == BI_UPPER || bid == BI_JOIN ||
+        bid == BI_KV_GET || bid == BI_TASK_WAIT)
         return TY_STR;
-    if (bid == BI_SPLIT || bid == BI_MKEYS || bid == BI_ARGS) return TY_ARR_STR;
-    if (bid == BI_ARR) return TY_ARR_INT;
+    if (bid == BI_SPLIT || bid == BI_MKEYS || bid == BI_ARGS || bid == BI_LIST_DIR || bid == BI_KV_KEYS) return TY_ARR_STR;
+    if (bid == BI_ARR || bid == BI_READ_BYTES) return TY_ARR_INT;
     if (bid == BI_MAP) return TY_MAP;
     if (bid == BI_I2F || bid == BI_FNUM || bid == BI_JSON_FLOAT ||
         bid == BI_FSQRT || bid == BI_FABS || bid == BI_FMIN || bid == BI_FMAX || bid == BI_FCLAMP ||
-        bid == BI_MES || bid == BI_AMES) return TY_FLOAT;
+        bid == BI_MES || bid == BI_AMES ||
+        bid == BI_SIN || bid == BI_COS || bid == BI_ATAN2 || bid == BI_POW) return TY_FLOAT;
     return TY_INT;
 }
 
@@ -1106,6 +2019,36 @@ static void parse_block(void);
 static void parse_stmt(void);
 
 static QType emit_call_by_name(const char *ns, int nl, int extra_argc) {
+    int sid = (extra_argc == 0) ? struct_find(ns, nl) : -1;
+    if (sid >= 0) {
+        StructDef *sd = &q_structs[sid];
+        expect(TOK_LPAREN, "'('");
+        emit(OP_CONST); emit(sd->fcount);
+        emit(OP_BUILTIN); emit(BI_ARR); emit(1);
+        int argc = 0;
+        if (cur.type != TOK_RPAREN) {
+            for (;;) {
+                if (argc >= sd->fcount) {
+                    fprintf(stderr, "[line %d] Error: struct '%s' expects %d field(s)\n", cur.line, sd->name, sd->fcount);
+                    q_fail();
+                }
+                emit(OP_DUP);
+                emit(OP_CONST); emit(argc);
+                QType vt = parse_expr();
+                if (sd->ftypes[argc] == TY_FLOAT && vt == TY_INT) { emit(OP_BUILTIN); emit(BI_I2F); emit(1); }
+                emit(OP_ARR_SET);
+                argc++;
+                if (cur.type == TOK_COMMA) { next_tok(); continue; }
+                break;
+            }
+        }
+        expect(TOK_RPAREN, "')'");
+        if (argc != sd->fcount) {
+            fprintf(stderr, "[line %d] Error: struct '%s' expects %d field(s), got %d\n", cur.line, sd->name, sd->fcount, argc);
+            q_fail();
+        }
+        return (QType)(TY_STRUCT_BASE + sid);
+    }
     int fi = fn_find(ns, nl);
     int bi = (fi < 0) ? builtin_find(ns, nl) : -1;
     if (fi < 0 && bi < 0) {
@@ -1122,9 +2065,15 @@ static QType emit_call_by_name(const char *ns, int nl, int extra_argc) {
                 QType at = parse_expr();
                 if (argc < 8) arg_t[argc] = at;
                 argc++;
-                if (bi == BI_MSET && argc == 3 && at == TY_INT) { emit(OP_BUILTIN); emit(BI_STR); emit(1); }
-                else if (bi == BI_MSET && argc == 3 && at == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FSTR); emit(1); }
-                else if ((bi == BI_MES || bi == BI_AMES) && at == TY_INT) { emit(OP_BUILTIN); emit(BI_I2F); emit(1); }
+                if ((bi == BI_MSET || bi == BI_KV_SET) && argc == 3 && at == TY_INT) { emit(OP_BUILTIN); emit(BI_STR); emit(1); }
+                else if ((bi == BI_MSET || bi == BI_KV_SET) && argc == 3 && at == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FSTR); emit(1); }
+                else if ((bi == BI_MES || bi == BI_AMES || bi == BI_SIN || bi == BI_COS ||
+                          bi == BI_ATAN2 || bi == BI_POW || bi == BI_FLOOR || bi == BI_CEIL ||
+                          bi == BI_ROUND) && at == TY_INT) { emit(OP_BUILTIN); emit(BI_I2F); emit(1); }
+                else if ((bi == BI_WIN_PIXEL || bi == BI_WIN_RECT || bi == BI_WIN_CIRCLE ||
+                          bi == BI_WIN_LINE || bi == BI_WIN_TEXT || bi == BI_RGB) && at == TY_FLOAT) {
+                    emit(OP_BUILTIN); emit(BI_F2I); emit(1);
+                }
                 if (cur.type == TOK_COMMA) { next_tok(); continue; }
                 break;
             }
@@ -1155,6 +2104,19 @@ static QType emit_call_by_name(const char *ns, int nl, int extra_argc) {
     }
     if (bi == BI_CLAMP && argc == 3 && arg_t[0] == TY_FLOAT && arg_t[1] == TY_FLOAT && arg_t[2] == TY_FLOAT) {
         emit(OP_BUILTIN); emit(BI_FCLAMP); emit(3); return TY_FLOAT;
+    }
+    if (bi == BI_POP_ARR && argc == 1) {
+        emit(OP_BUILTIN); emit(BI_POP_ARR); emit(1);
+        return (arg_t[0] == TY_ARR_STR) ? TY_STR : (arg_t[0] == TY_ARR_FLOAT ? TY_FLOAT : TY_INT);
+    }
+    if (bi == BI_SLICE && argc == 3) {
+        emit(OP_BUILTIN); emit(BI_SLICE); emit(3);
+        return arg_t[0];
+    }
+    if (bi == BI_SORT_I && argc == 1) {
+        int sbi = (arg_t[0] == TY_ARR_STR) ? BI_SORT_S : (arg_t[0] == TY_ARR_FLOAT ? BI_SORT_F : BI_SORT_I);
+        emit(OP_BUILTIN); emit(sbi); emit(1);
+        return arg_t[0];
     }
     if (fi >= 0) {
         if (argc != fns[fi].pcount) {
@@ -1207,17 +2169,40 @@ static QType parse_primary(void) {
         else { int vid = var_require(ns, nl); emit(OP_LOAD); emit(vid); t = scopes[cur_scope].types[vid]; }
     } else { fprintf(stderr, "[line %d] Syntax error: expected expression\n", cur.line); q_fail(); }
 
-    while (cur.type == TOK_LBRACKET) {
-        next_tok();
-        QType kt = parse_expr();
-        expect(TOK_RBRACKET, "']'");
-        if (t == TY_MAP) {
-            if (kt != TY_STR) { fprintf(stderr, "[line %d] Type error: map key must be a string\n", cur.line); q_fail(); }
-            emit(OP_BUILTIN); emit(BI_MGET); emit(2);
-            t = TY_STR;
-        } else {
+    while (cur.type == TOK_LBRACKET || cur.type == TOK_DOT) {
+        if (cur.type == TOK_DOT) {
+            next_tok();
+            if (!qtype_is_struct(t)) {
+                fprintf(stderr, "[line %d] Type error: '.' requires a struct value\n", cur.line);
+                q_fail();
+            }
+            if (cur.type != TOK_IDENT) {
+                fprintf(stderr, "[line %d] Syntax error: expected field name after '.'\n", cur.line);
+                q_fail();
+            }
+            int sid = qtype_struct_id(t);
+            int fld = struct_field_find(sid, cur.start, cur.len);
+            if (fld < 0) {
+                fprintf(stderr, "[line %d] Error: struct '%s' has no field '%.*s'\n",
+                        cur.line, q_structs[sid].name, cur.len, cur.start);
+                q_fail();
+            }
+            next_tok();
+            emit(OP_CONST); emit(fld);
             emit(OP_ARR_GET);
-            t = (t == TY_ARR_STR) ? TY_STR : (t == TY_ARR_FLOAT ? TY_FLOAT : TY_INT);
+            t = q_structs[sid].ftypes[fld];
+        } else {
+            next_tok();
+            QType kt = parse_expr();
+            expect(TOK_RBRACKET, "']'");
+            if (t == TY_MAP) {
+                if (kt != TY_STR) { fprintf(stderr, "[line %d] Type error: map key must be a string\n", cur.line); q_fail(); }
+                emit(OP_BUILTIN); emit(BI_MGET); emit(2);
+                t = TY_STR;
+            } else {
+                emit(OP_ARR_GET);
+                t = (t == TY_ARR_STR) ? TY_STR : (t == TY_ARR_FLOAT ? TY_FLOAT : TY_INT);
+            }
         }
     }
     return t;
@@ -1372,6 +2357,11 @@ static void emit_out_typed(QType t, int push_zero) {
     else if (t == TY_ARR_STR) { emit(OP_BUILTIN); emit(BI_OUT_ARRS); emit(1); if (!push_zero) emit(OP_POP); }
     else if (t == TY_MAP) { emit(OP_BUILTIN); emit(BI_OUT_MAP); emit(1); if (!push_zero) emit(OP_POP); }
     else if (t == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FOUT); emit(1); if (!push_zero) emit(OP_POP); }
+    else if (qtype_is_struct(t)) {
+        emit(OP_CONST); emit(qtype_struct_id(t));
+        emit(OP_BUILTIN); emit(BI_OUT_STRUCT); emit(2);
+        if (!push_zero) emit(OP_POP);
+    }
     else if (t == TY_ARR_FLOAT) { emit(OP_BUILTIN); emit(BI_OUT_ARRF); emit(1); if (!push_zero) emit(OP_POP); }
     else { emit(OP_OUT); if (push_zero) { emit(OP_CONST); emit(0); } }
 }
@@ -1411,7 +2401,11 @@ static QType parse_opt_type(void) {
     else if (cur.len == 3 && !memcmp(cur.start, "map", 3)) t = TY_MAP;
     else if (cur.len == 5 && !memcmp(cur.start, "float", 5)) t = TY_FLOAT;
     else if (cur.len == 3 && !memcmp(cur.start, "int", 3)) t = TY_INT;
-    else { fprintf(stderr, "[line %d] Type error: unknown type '%.*s'\n", cur.line, cur.len, cur.start); q_fail(); }
+    else {
+        int sid = struct_find(cur.start, cur.len);
+        if (sid >= 0) t = (QType)(TY_STRUCT_BASE + sid);
+        else { fprintf(stderr, "[line %d] Type error: unknown type '%.*s'\n", cur.line, cur.len, cur.start); q_fail(); }
+    }
     next_tok();
     return t;
 }
@@ -1473,6 +2467,54 @@ static void parse_stmt(void) {
     if (cur.type == TOK_EOF || cur.type == TOK_RBRACE) return;
     if (cur.type == TOK_IMPORT) {
         parse_import();
+    } else if (cur.type == TOK_STRUCT) {
+        next_tok();
+        if (cur.type != TOK_IDENT) { fprintf(stderr, "[line %d] Syntax error: expected struct name\n", cur.line); q_fail(); }
+        if (q_stcount >= MAX_STRUCTS) { fprintf(stderr, "[line %d] Error: too many structs\n", cur.line); q_fail(); }
+        StructDef *sd = &q_structs[q_stcount++];
+        int nlen = cur.len > 31 ? 31 : cur.len;
+        memcpy(sd->name, cur.start, (size_t)nlen); sd->name[nlen] = '\0';
+        sd->fcount = 0;
+        next_tok(); skip_nl();
+        expect(TOK_LBRACE, "'{'");
+        skip_nl();
+        while (cur.type != TOK_RBRACE && cur.type != TOK_EOF) {
+            if (cur.type != TOK_IDENT) { fprintf(stderr, "[line %d] Syntax error: expected field name\n", cur.line); q_fail(); }
+            if (sd->fcount >= MAX_FIELDS) { fprintf(stderr, "[line %d] Error: too many struct fields\n", cur.line); q_fail(); }
+            int flen = cur.len > 31 ? 31 : cur.len;
+            memcpy(sd->fields[sd->fcount], cur.start, (size_t)flen);
+            sd->fields[sd->fcount][flen] = '\0';
+            next_tok();
+            sd->ftypes[sd->fcount] = parse_opt_type();
+            sd->fcount++;
+            if (cur.type == TOK_COMMA) next_tok();
+            skip_nl();
+        }
+        expect(TOK_RBRACE, "'}'");
+    } else if (cur.type == TOK_TRY) {
+        has_try_op = 1;
+        next_tok();
+        emit(OP_TRY); int catch_pos = emit(0);
+        parse_block();
+        emit(OP_ENDTRY);
+        emit(OP_JMP); int end_pos = emit(0);
+        skip_nl();
+        expect(TOK_CATCH, "'catch'");
+        if (cur.type != TOK_IDENT) { fprintf(stderr, "[line %d] Syntax error: expected error variable after 'catch'\n", cur.line); q_fail(); }
+        int eid = var_id(cur.start, cur.len);
+        scopes[cur_scope].types[eid] = TY_STR;
+        next_tok();
+        code[catch_pos] = clen;
+        emit(OP_STORE); emit(eid);
+        parse_block();
+        code[end_pos] = clen;
+    } else if (cur.type == TOK_THROW) {
+        has_try_op = 1;
+        next_tok();
+        QType et = parse_expr();
+        if (et == TY_INT) { emit(OP_BUILTIN); emit(BI_STR); emit(1); }
+        else if (et == TY_FLOAT) { emit(OP_BUILTIN); emit(BI_FSTR); emit(1); }
+        emit(OP_THROW);
     } else if (cur.type == TOK_OUT) {
         next_tok();
         emit_out_typed(parse_expr(), 0);
@@ -1641,6 +2683,39 @@ static void parse_stmt(void) {
                 }
                 emit(OP_ARR_SET);
             }
+        } else if (cur.type == TOK_DOT) {
+            int vid = var_require(ns, nl);
+            QType ct = scopes[cur_scope].types[vid];
+            emit(OP_LOAD); emit(vid);
+            int last_fld = -1;
+            QType last_ft = TY_INT;
+            while (cur.type == TOK_DOT) {
+                next_tok();
+                if (!qtype_is_struct(ct)) { fprintf(stderr, "[line %d] Type error: '.' requires a struct\n", cur.line); q_fail(); }
+                if (cur.type != TOK_IDENT) { fprintf(stderr, "[line %d] Syntax error: expected field name\n", cur.line); q_fail(); }
+                int sid = qtype_struct_id(ct);
+                int fld = struct_field_find(sid, cur.start, cur.len);
+                if (fld < 0) {
+                    fprintf(stderr, "[line %d] Error: struct '%s' has no field '%.*s'\n",
+                            cur.line, q_structs[sid].name, cur.len, cur.start);
+                    q_fail();
+                }
+                next_tok();
+                if (cur.type == TOK_DOT) {
+                    emit(OP_CONST); emit(fld);
+                    emit(OP_ARR_GET);
+                    ct = q_structs[sid].ftypes[fld];
+                } else {
+                    last_fld = fld;
+                    last_ft = q_structs[sid].ftypes[fld];
+                    break;
+                }
+            }
+            expect(TOK_EQ, "'='");
+            emit(OP_CONST); emit(last_fld);
+            QType vt = parse_expr();
+            if (last_ft == TY_FLOAT && vt == TY_INT) { emit(OP_BUILTIN); emit(BI_I2F); emit(1); }
+            emit(OP_ARR_SET);
         } else if (cur.type == TOK_LPAREN) {
             QType t = emit_call_by_name(ns, nl, 0);
             parse_pipe_tail(t);
@@ -1675,12 +2750,14 @@ static void run_vm_from(int start_ip, int *locals) {
         &&L_JMP, &&L_JZ, &&L_CALL, &&L_RET,
         &&L_BUILTIN, &&L_ARR_GET, &&L_ARR_SET,
         &&L_DUP, &&L_POP,
-        &&L_OUT, &&L_HALT
+        &&L_OUT, &&L_TRY, &&L_ENDTRY, &&L_THROW, &&L_HALT
     };
     int *stack = malloc(8192 * sizeof(int));
     int sp = 0;
     int *bp = locals;
     int ret_ip[1024], csp = 0;
+    struct { int catch_ip; int sp; int csp; } try_stk[64];
+    int try_sp = 0;
     int *ip = code + start_ip;
 
     #define DISPATCH() goto *dispatch[*ip++]
@@ -1735,6 +2812,35 @@ L_ARR_SET: { int val = stack[--sp], idx = stack[--sp], id = stack[--sp]; q_arr_s
 L_DUP: { int v = stack[sp - 1]; stack[sp++] = v; DISPATCH(); }
 L_POP: { sp--; DISPATCH(); }
 L_OUT: printf("%d\n", stack[--sp]); DISPATCH();
+L_TRY: {
+    int caddr = *ip++;
+    if (try_sp < 64) {
+        try_stk[try_sp].catch_ip = caddr;
+        try_stk[try_sp].sp = sp;
+        try_stk[try_sp].csp = csp;
+        try_sp++;
+    }
+    DISPATCH();
+}
+L_ENDTRY: {
+    if (try_sp > 0) try_sp--;
+    DISPATCH();
+}
+L_THROW: {
+    int msg_id = stack[--sp];
+    if (try_sp > 0) {
+        try_sp--;
+        sp = try_stk[try_sp].sp;
+        int target_csp = try_stk[try_sp].csp;
+        while (csp > target_csp) { bp -= MAX_LOCALS; csp--; }
+        stack[sp++] = msg_id;
+        ip = code + try_stk[try_sp].catch_ip;
+        DISPATCH();
+    }
+    fprintf(stderr, "Uncaught error: %s\n", q_cstr(msg_id));
+    free(stack);
+    exit(1);
+}
 L_HALT: free(stack); return;
 }
 
@@ -1839,6 +2945,7 @@ static int can_fuse(int from, int to) {
 }
 
 static void run_jit(void) {
+    if (has_try_op) { run_vm(); return; }
     jlen = 0; pcount = 0;
     mark_targets();
 
@@ -2257,6 +3364,130 @@ static int run_win_update(const char *local_zip) {
 }
 #endif
 
+
+/* ===== STANDALONE SINGLE-BINARY BUNDLER (qotro build) ===== */
+static const char Q_APP_MAGIC[8] = {'Q','O','T','R','O','A','P','P'};
+
+static int q_get_self_path(const char *argv0, char *out, size_t cap) {
+#ifdef _WIN32
+    (void)argv0;
+    DWORD n = GetModuleFileNameA(NULL, out, (DWORD)cap);
+    return (n > 0 && n < (DWORD)cap) ? 1 : 0;
+#else
+    ssize_t n = readlink("/proc/self/exe", out, cap - 1);
+    if (n > 0) { out[n] = '\0'; return 1; }
+    snprintf(out, cap, "%s", argv0 ? argv0 : "qotro");
+    return 1;
+#endif
+}
+
+static char *q_load_embedded_app(const char *argv0) {
+    char self_path[1024];
+    if (!q_get_self_path(argv0, self_path, sizeof(self_path))) return NULL;
+    FILE *f = fopen(self_path, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long fsz = ftell(f);
+    if (fsz < 12) { fclose(f); return NULL; }
+    fseek(f, fsz - 12, SEEK_SET);
+    unsigned char tail[12];
+    if (fread(tail, 1, 12, f) != 12) { fclose(f); return NULL; }
+    if (memcmp(tail + 4, Q_APP_MAGIC, 8) != 0) { fclose(f); return NULL; }
+    uint32_t slen = (uint32_t)tail[0] | ((uint32_t)tail[1] << 8) |
+                    ((uint32_t)tail[2] << 16) | ((uint32_t)tail[3] << 24);
+    if (slen == 0 || (long)slen > fsz - 12 || slen > 16777216u) { fclose(f); return NULL; }
+    char *buf = malloc((size_t)slen + 1);
+    if (!buf) { fclose(f); return NULL; }
+    fseek(f, fsz - 12 - (long)slen, SEEK_SET);
+    if (fread(buf, 1, slen, f) != slen) { free(buf); fclose(f); return NULL; }
+    buf[slen] = '\0';
+    fclose(f);
+    return buf;
+}
+
+static int q_cmd_build(const char *argv0, const char *in_path, const char *out_path_arg) {
+    FILE *sf = fopen(in_path, "rb");
+    if (!sf) { fprintf(stderr, "Error: cannot open '%s'\n", in_path); return 1; }
+    fseek(sf, 0, SEEK_END);
+    long ssz = ftell(sf);
+    fseek(sf, 0, SEEK_SET);
+    if (ssz <= 0 || ssz > 16777216L) { fclose(sf); fprintf(stderr, "Error: invalid script size\n"); return 1; }
+    char *sbuf = malloc((size_t)ssz + 1);
+    if (!sbuf) { fclose(sf); return 1; }
+    if ((long)fread(sbuf, 1, (size_t)ssz, sf) != ssz) { free(sbuf); fclose(sf); return 1; }
+    sbuf[ssz] = '\0';
+    fclose(sf);
+
+    /* Validate syntax and types before bundling */
+    src = sbuf;
+    if ((unsigned char)src[0] == 0xEF && (unsigned char)src[1] == 0xBB && (unsigned char)src[2] == 0xBF) src += 3;
+    if (src[0] == '#' && src[1] == '!') { while (*src && *src != '\n') src++; }
+    cur_line = 1; clen = 0; fcount = 0; q_stcount = 0; cur_scope = 0; scopes[0].count = 0;
+    next_tok();
+    while (cur.type != TOK_EOF) parse_stmt();
+    emit(OP_HALT);
+
+    char out_path[1024];
+    if (out_path_arg && out_path_arg[0]) {
+        snprintf(out_path, sizeof(out_path), "%s", out_path_arg);
+    } else {
+        const char *base = in_path;
+        const char *sl = strrchr(in_path, '/');
+        const char *bs = strrchr(in_path, '\\');
+        if (sl && sl + 1 > base) base = sl + 1;
+        if (bs && bs + 1 > base) base = bs + 1;
+        char stem[512];
+        snprintf(stem, sizeof(stem), "%s", base);
+        char *dot = strrchr(stem, '.');
+        if (dot) *dot = '\0';
+#ifdef _WIN32
+        snprintf(out_path, sizeof(out_path), "%s.exe", stem);
+#else
+        snprintf(out_path, sizeof(out_path), "%s", stem);
+#endif
+    }
+
+    char self_path[1024];
+    if (!q_get_self_path(argv0, self_path, sizeof(self_path))) {
+        free(sbuf); fprintf(stderr, "Error: cannot locate qotro binary\n"); return 1;
+    }
+    FILE *ef = fopen(self_path, "rb");
+    if (!ef) { free(sbuf); fprintf(stderr, "Error: cannot read qotro binary\n"); return 1; }
+    fseek(ef, 0, SEEK_END);
+    long esz = ftell(ef);
+    fseek(ef, 0, SEEK_SET);
+    FILE *of = fopen(out_path, "wb");
+    if (!of) { fclose(ef); free(sbuf); fprintf(stderr, "Error: cannot create '%s'\n", out_path); return 1; }
+
+    unsigned char chunk[8192];
+    long rem = esz;
+    while (rem > 0) {
+        size_t want = rem > (long)sizeof(chunk) ? sizeof(chunk) : (size_t)rem;
+        size_t got = fread(chunk, 1, want, ef);
+        if (got == 0) break;
+        fwrite(chunk, 1, got, of);
+        rem -= (long)got;
+    }
+    fclose(ef);
+
+    fwrite(sbuf, 1, (size_t)ssz, of);
+    uint32_t ulen = (uint32_t)ssz;
+    unsigned char tail[12];
+    tail[0] = (unsigned char)(ulen & 255u);
+    tail[1] = (unsigned char)((ulen >> 8) & 255u);
+    tail[2] = (unsigned char)((ulen >> 16) & 255u);
+    tail[3] = (unsigned char)((ulen >> 24) & 255u);
+    memcpy(tail + 4, Q_APP_MAGIC, 8);
+    fwrite(tail, 1, 12, of);
+    fclose(of);
+    free(sbuf);
+#ifndef _WIN32
+    chmod(out_path, 0755);
+#endif
+    printf("Built standalone executable: %s (%ld bytes)\n", out_path, esz + ssz + 12);
+    return 0;
+}
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -2270,6 +3501,29 @@ int main(int argc, char **argv) {
     }
 #endif
     q_start_ms = raw_time_ms();
+    {
+        char *embedded = q_load_embedded_app(argv[0]);
+        if (embedded) {
+            g_script_argc = argc - 1;
+            g_script_argv = argv + 1;
+            src = embedded;
+            if ((unsigned char)src[0] == 0xEF && (unsigned char)src[1] == 0xBB && (unsigned char)src[2] == 0xBF) src += 3;
+            if (src[0] == '#' && src[1] == '!') { while (*src && *src != '\n') src++; }
+            cur_line = 1;
+            next_tok();
+            while (cur.type != TOK_EOF) parse_stmt();
+            emit(OP_HALT);
+            run_jit();
+            free(embedded);
+            return 0;
+        }
+    }
+    if (argc >= 2 && !strcmp(argv[1], "build")) {
+        if (argc < 3) { fprintf(stderr, "Usage: qotro build <app.qo> [-o output]\n"); return 1; }
+        const char *out_arg = NULL;
+        if (argc >= 5 && !strcmp(argv[3], "-o")) out_arg = argv[4];
+        return q_cmd_build(argv[0], argv[2], out_arg);
+    }
     if (argc >= 2 && (!strcmp(argv[1], "--version") || !strcmp(argv[1], "-v"))) {
 #if defined(__aarch64__)
         printf("Q'otro %s (aarch64 JIT)\n", QOTRO_VERSION);

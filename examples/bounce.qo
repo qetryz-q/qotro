@@ -1,0 +1,49 @@
+# Interactive 2D paddle & ball mini-game in pure Q'otro (zero libraries)
+# Run: qotro examples/bounce.qo  |  Build standalone .exe: qotro build examples/bounce.qo
+
+struct Ball {
+    x: float
+    y: float
+    vx: float
+    vy: float
+    r: int
+}
+
+win_open(640, 420, "Q'otro 2D Bounce")
+ball = Ball(320.0, 180.0, 4.2, -3.5, 10)
+px = 270.0
+score = 0
+
+loop win_poll() == 1 {
+    if key_down("left") == 1 or key_down("a") == 1 { px = px - 7.0 }
+    if key_down("right") == 1 or key_down("d") == 1 { px = px + 7.0 }
+    if mouse_down() == 1 { px = mes(px, float(mouse_x() - 50), 0.25) }
+    px = clamp(px, 10.0, 530.0)
+
+    ball.x = ball.x + ball.vx
+    ball.y = ball.y + ball.vy
+    if ball.x < 12.0 or ball.x > 628.0 { ball.vx = -ball.vx }
+    if ball.y < 12.0 { ball.vy = -ball.vy }
+
+    if ball.vy > 0.0 and ball.y > 372.0 and ball.y < 392.0 and ball.x >= px and ball.x <= px + 100.0 {
+        ball.vy = -ball.vy
+        score = score + 1
+    }
+    if ball.y > 430.0 {
+        ball.x = 320.0
+        ball.y = 160.0
+        ball.vy = -3.5
+        score = 0
+    }
+
+    win_clear(rgb(18, 22, 36))
+    win_color(rgb(88, 166, 255))
+    win_rect(px, 382, 100, 14)
+    win_color(rgb(255, 196, 61))
+    win_circle(ball.x, ball.y, ball.r)
+    win_color(rgb(230, 237, 243))
+    win_text(16, 14, "SCORE: " + score, 2)
+    win_text(16, 36, "ARROWS / A D / MOUSE  |  ESC QUIT", 1)
+    win_present()
+    sleep(16)
+}
