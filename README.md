@@ -182,5 +182,5 @@ Ready to master Q'otro from your very first signal to multithreaded servers? Pic
     <img src="./assets/logo.png" width="64" alt="Q'otro Emblem">
   </picture>
   <br>
-  <sub><b>Q'otro v1.1.0</b> — Forged in pure C. Designed to look alien, run fast, and stay independent.</sub>
+  <sub><b>Q'otro v1.1.0</b> — Q'otro Programming Language / Язык программирования Q'otro · Forged in pure C, zero Python. · <a href="https://qetryz-q.github.io/qotro/llms.txt">llms.txt</a> · <a href="https://qetryz-q.github.io/qotro/sitemap.xml">sitemap.xml</a></sub>
 </div>

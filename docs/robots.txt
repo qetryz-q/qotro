@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://qetryz-q.github.io/qotro/sitemap.xml

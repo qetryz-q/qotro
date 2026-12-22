@@ -1,0 +1,44 @@
+# Q'otro
+
+> Q'otro (v1.1.0) is an independent, alien-geometric standalone programming language written in 100% pure C with zero external libraries and zero Python dependencies.
+
+## Key Characteristics
+
+- **Portal Functions (`q'`)**: Parameters and declarative attributes enter on the left, guard arms sit inside `{ | cond => ^ value }`, and the function name appears **at the end** after `=>`.
+- **Function Attributes**: `<memo>`, `<pure>`, `<trace>`, `<once>`, `<retry: N>`, and `<state: x = 0>` / `<state(a = 0, b = "ok")>`.
+- **Attributed Signal I/O**: `~>> <tag, color, end, sep, to, time, repeat, json, pad> expr` for output and `<<~ <prompt, as, default>` for input.
+- **Compact Glyphs**: `:=` / `::=` bindings, `?` / `?!` / `!` branching, `??` pattern matching with guards and tuple destructuring, `@` orbits/loops, `|>` / `<|` / `>>` pipelines and composition, `~>` mesorithm midpoint.
+- **Runtime Engine**: 64-bit tagged `QVal`, Mark-and-Sweep GC, Computed Goto bytecode VM, native ARM64 JIT compiler with native `guard`/`trap`/`fault` unwinding, and single-executable QVFS bundling (`qotro build`).
+- **Concurrency**: True isolated OS threads with FIFO channels (`go`, `await`, `chan`, `send`, `recv`, `try_recv`, `close_chan`).
+- **Tooling**: Compile-time static type checker (`qotro check`), built-in JSON-RPC 2.0 Language Server (`qotro lsp`), interactive REPL, and pure-Q'otro web IDE (`qotro-studio`).
+- **Standard Library (`std/`)**: `std/math.qo`, `std/collections.qo`, `std/crypto.qo`, `std/test.qo`, plus built-in JSON, pure-C HTTP client/server (and native WinHTTP HTTPS on Windows), persistent KV DB, bitwise operations, and 2D graphics.
+
+## Example
+
+```qotro
+link "std/math.qo"
+
+q'(n: int) <memo, pure> {
+    | n <= 1 => ^ n
+    | _      => ^ fib(n - 1) + fib(n - 2)
+} => fib
+
+ch := chan()
+t := go(q'(c, n) { send(c, fib(n)) }, ch, 32)
+await(t)
+~>> <tag: "SIGNAL", color: "cyan"> recv(ch) |> q'(v) => v + gcd(48, 18)
+```
+
+## Installation
+
+- **Termux / Linux / macOS**: `curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh`
+- **Windows**: Download `https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip` (standalone `qotro.exe`, no admin rights needed).
+
+## Official Links
+
+- Interactive Guide (EN / RU): https://qetryz-q.github.io/qotro/
+- GitHub Repository: https://github.com/qetryz-q/qotro
+- Latest Release: https://github.com/qetryz-q/qotro/releases/tag/latest
+- Complete English Manual: https://github.com/qetryz-q/qotro/blob/main/GUIDE_EN.md
+- Полное руководство на русском языке: https://github.com/qetryz-q/qotro/blob/main/GUIDE_RU.md
+- Sitemap: https://qetryz-q.github.io/qotro/sitemap.xml
