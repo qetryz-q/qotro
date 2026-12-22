@@ -26,6 +26,13 @@ $d="$env:LOCALAPPDATA\qotro"; mkdir $d -Force | Out-Null; curl.exe -kfsSL https:
 ```
 
 Or download manually from [GitHub Releases](https://github.com/qetryz-q/qotro/releases/latest) (`qotro.exe` or `qotro-windows.zip`).
+
+If `curl.exe` is blocked by a firewall, download `qotro-windows.zip` from [GitHub Releases](https://github.com/qetryz-q/qotro/releases/latest) in your browser and run in PowerShell:
+
+```powershell
+$d="$env:LOCALAPPDATA\qotro"; mkdir $d -Force | Out-Null; Expand-Archive "$env:USERPROFILE\Downloads\qotro-windows.zip" $d -Force; $p=[Environment]::GetEnvironmentVariable("Path","User"); if($p -notlike "*$d*"){[Environment]::SetEnvironmentVariable("Path","$p;$d","User")}; $env:Path+=";$d"; qotro --version
+```
+
 ## Usage
 
 ```sh
