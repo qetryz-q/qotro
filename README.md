@@ -22,7 +22,7 @@ qotro update
 Install `qotro` and `qotro-studio` into your user `PATH`:
 
 ```powershell
-$d="$env:LOCALAPPDATA\qotro"; mkdir $d -Force | Out-Null; curl.exe -fsSL https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip -o "$d\q.zip"; Expand-Archive "$d\q.zip" $d -Force; rm "$d\q.zip"; $p=[Environment]::GetEnvironmentVariable("Path","User"); if($p -notlike "*$d*"){[Environment]::SetEnvironmentVariable("Path","$p;$d","User")}; $env:Path+=";$d"; qotro --version
+$d="$env:LOCALAPPDATA\qotro"; mkdir $d -Force | Out-Null; curl.exe -kfsSL https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip -o "$d\q.zip"; Expand-Archive "$d\q.zip" $d -Force; rm "$d\q.zip"; $p=[Environment]::GetEnvironmentVariable("Path","User"); if($p -notlike "*$d*"){[Environment]::SetEnvironmentVariable("Path","$p;$d","User")}; $env:Path+=";$d"; qotro --version
 ```
 
 Or download manually from [GitHub Releases](https://github.com/qetryz-q/qotro/releases/latest) (`qotro.exe` or `qotro-windows.zip`).
