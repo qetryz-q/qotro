@@ -17,13 +17,15 @@ qotro update
 ```
 
 
-### Windows (Portable — No Install or Admin Rights)
+### Windows (PowerShell One-Liner — No Admin Rights)
 
-Download the prebuilt standalone binary or full Studio bundle from [GitHub Releases](https://github.com/qetryz-q/qotro/releases/latest):
+Install `qotro` and `qotro-studio` into your user `PATH`:
 
-- `qotro.exe` — single standalone executable (run `qotro.exe app.qo` or double-click for REPL)
-- `qotro-windows.zip` — includes `qotro.exe`, examples, and `qotro-studio.bat` (double-click to launch Q'otro Studio)
+```powershell
+$d="$env:LOCALAPPDATA\qotro"; mkdir $d -Force | Out-Null; curl.exe -fsSL https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip -o "$d\q.zip"; Expand-Archive "$d\q.zip" $d -Force; rm "$d\q.zip"; $p=[Environment]::GetEnvironmentVariable("Path","User"); if($p -notlike "*$d*"){[Environment]::SetEnvironmentVariable("Path","$p;$d","User")}; $env:Path+=";$d"; qotro --version
+```
 
+Or download manually from [GitHub Releases](https://github.com/qetryz-q/qotro/releases/latest) (`qotro.exe` or `qotro-windows.zip`).
 ## Usage
 
 ```sh
