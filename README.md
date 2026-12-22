@@ -12,19 +12,19 @@
 Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Goto VM + Native ARM64 JIT · True Multithreading · Static Type Checker · Built-in LSP · Zero Python.
 
 <p>
-  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.1.0-2ea44f?style=for-the-badge&logo=github&logoColor=white" alt="Release v1.1.0"></a>
-  <a href="https://github.com/qetryz-q/qotro/actions/workflows/build-windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/qetryz-q/qotro/build-windows.yml?branch=main&label=Windows%20Build&style=for-the-badge&logo=windows&logoColor=white" alt="Windows Build"></a>
-  <img src="https://img.shields.io/badge/Zero_Python-100%25_Pure_C-00599C?style=for-the-badge&logo=c&logoColor=white" alt="Pure C">
-  <img src="https://img.shields.io/badge/VM_%2B_ARM64_JIT-Native_Speed-8A2BE2?style=for-the-badge" alt="VM + ARM64 JIT">
-  <img src="https://img.shields.io/badge/Tests-82%2F82_Passing-2ea44f?style=for-the-badge" alt="Tests 82/82 Passing">
-  <img src="https://img.shields.io/badge/Threads_%2B_LSP-Built--in-0969da?style=for-the-badge" alt="Threads + LSP">
+  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.1.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.1.0"></a>
+  <a href="https://github.com/qetryz-q/qotro/actions/workflows/build-windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/qetryz-q/qotro/build-windows.yml?branch=main&label=Windows%20Build&style=for-the-badge&labelColor=18181b&color=52525b&logo=windows&logoColor=white" alt="Windows Build"></a>
+  <img src="https://img.shields.io/badge/Zero_Python-100%25_Pure_C-52525b?style=for-the-badge&labelColor=18181b&logo=c&logoColor=white" alt="Pure C">
+  <img src="https://img.shields.io/badge/VM_%2B_ARM64_JIT-Native_Speed-52525b?style=for-the-badge&labelColor=18181b" alt="VM + ARM64 JIT">
+  <img src="https://img.shields.io/badge/Tests-82%2F82_Passing-52525b?style=for-the-badge&labelColor=18181b" alt="Tests 82/82 Passing">
+  <img src="https://img.shields.io/badge/Threads_%2B_LSP-Built--in-52525b?style=for-the-badge&labelColor=18181b" alt="Threads + LSP">
 </p>
 
 <p>
-  <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/📖_Complete_Guide-English-1f6feb?style=for-the-badge" alt="English Guide"></a>
-  <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/📖_Полный_гайд-Русский-0969da?style=for-the-badge" alt="Русский гайд"></a>
-  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/🌐_Interactive_UI-Live_Web_Guide-8957e5?style=for-the-badge" alt="Interactive Web Guide"></a>
-  <a href="https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip"><img src="https://img.shields.io/badge/⬇_Download-Windows_ZIP-238636?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows ZIP"></a>
+  <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/EN_Complete_Guide-English-3f3f46?style=for-the-badge&labelColor=18181b" alt="English Guide"></a>
+  <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/RU_Полный_гайд-Русский-3f3f46?style=for-the-badge&labelColor=18181b" alt="Русский гайд"></a>
+  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/WEB_Interactive_UI-Live_Web_Guide-f4f4f5?style=for-the-badge&labelColor=18181b" alt="Interactive Web Guide"></a>
+  <a href="https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip"><img src="https://img.shields.io/badge/↓_Download-Windows_ZIP-f4f4f5?style=for-the-badge&labelColor=18181b&logo=windows&logoColor=white" alt="Download Windows ZIP"></a>
 </p>
 
 </div>
@@ -170,9 +170,9 @@ Ready to master Q'otro from your very first signal to multithreaded servers? Pic
 
 <p align="center">
   <a href="./GUIDE_EN.md"><img src="./assets/logo-icon-dark.png" width="32" alt="Q'otro"></a><br>
-  <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/Read_GUIDE__EN.md-English_Manual-1f6feb?style=for-the-badge" alt="Read GUIDE_EN.md"></a>
-  <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/Читать_GUIDE__RU.md-Русское_руководство-0969da?style=for-the-badge" alt="Читать GUIDE_RU.md"></a>
-  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/Open_Live_Web_Guide-Online-8957e5?style=for-the-badge" alt="Open Web Guide"></a>
+  <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/Read_GUIDE__EN.md-English_Manual-3f3f46?style=for-the-badge&labelColor=18181b" alt="Read GUIDE_EN.md"></a>
+  <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/Читать_GUIDE__RU.md-Русское_руководство-3f3f46?style=for-the-badge&labelColor=18181b" alt="Читать GUIDE_RU.md"></a>
+  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/Open_Live_Web_Guide-Online-f4f4f5?style=for-the-badge&labelColor=18181b" alt="Open Web Guide"></a>
 </p>
 
 <div align="center">

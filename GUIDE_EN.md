@@ -9,11 +9,11 @@
 # Q'otro v1.1 — Complete Programming Guide
 
 <p>
-  <a href="./README.md"><img src="https://img.shields.io/badge/←_README-Home-24292f?style=for-the-badge" alt="README"></a>
-  <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/🇬🇧_English-Active-1f6feb?style=for-the-badge" alt="English"></a>
-  <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/🇷🇺_Русский-Switch-0969da?style=for-the-badge" alt="Русский"></a>
-  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.1.0-2ea44f?style=for-the-badge&logo=github&logoColor=white" alt="Release v1.1.0"></a>
-  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/🌐_Interactive_UI-Live_Web_Guide-8957e5?style=for-the-badge" alt="Interactive Web Guide"></a>
+  <a href="./README.md"><img src="https://img.shields.io/badge/←_README-Home-3f3f46?style=for-the-badge&labelColor=18181b" alt="README"></a>
+  <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/EN_English-Active-f4f4f5?style=for-the-badge&labelColor=18181b" alt="English"></a>
+  <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/RU_Русский-Switch-3f3f46?style=for-the-badge&labelColor=18181b" alt="Русский"></a>
+  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.1.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.1.0"></a>
+  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/WEB_Interactive_UI-Live_Web_Guide-f4f4f5?style=for-the-badge&labelColor=18181b" alt="Interactive Web Guide"></a>
 </p>
 
 **From your first portal signal to multithreaded channels, static checking, LSP tooling, and standalone binaries.**
@@ -836,9 +836,9 @@ srv := http_listen(8080)
 </picture>
 
 <p>
-  <a href="./README.md"><img src="https://img.shields.io/badge/←_Back_to-README.md-24292f?style=for-the-badge" alt="README"></a>
-  <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/🇷🇺_Читать_на_русском-GUIDE__RU.md-0969da?style=for-the-badge" alt="Русский гайд"></a>
-  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/🌐_Interactive_UI-Live_Web_Guide-8957e5?style=for-the-badge" alt="Interactive Guide"></a>
+  <a href="./README.md"><img src="https://img.shields.io/badge/←_Back_to-README.md-3f3f46?style=for-the-badge&labelColor=18181b" alt="README"></a>
+  <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/RU_Читать_на_русском-GUIDE__RU.md-3f3f46?style=for-the-badge&labelColor=18181b" alt="Русский гайд"></a>
+  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/WEB_Interactive_UI-Live_Web_Guide-f4f4f5?style=for-the-badge&labelColor=18181b" alt="Interactive Guide"></a>
 </p>
 
 <sub><b>Q'otro v1.1.0</b> · Complete English Guide</sub>
