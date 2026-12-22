@@ -18,7 +18,13 @@ jobs:
       - name: Build standalone qotro.exe
         shell: pwsh
         run: |
-          gcc -O3 -Wall -Wextra -static src/qotro.c -o qotro.exe -lws2_32
+          if (Test-Path "C:\msys64\mingw64\bin\gcc.exe") {
+            $env:PATH = "C:\msys64\mingw64\bin;" + $env:PATH
+          } elseif (Test-Path "C:\msys64\ucrt64\bin\gcc.exe") {
+            $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+          }
+          gcc --version
+          gcc -O3 -Wall -Wextra -static-libgcc src/qotro.c -o qotro.exe -lws2_32
           .\qotro.exe --version
 
       - name: Smoke test on Windows
@@ -66,10 +72,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $ErrorActionPreference = "Continue"
           $tag = "latest"
-          gh release view $tag 2>$null
+          gh release view $tag | Out-Null
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag qotro.exe qotro-windows.zip --title "Q'otro Latest (Windows)" --notes "Standalone Windows builds (no installation or admin rights required)."
           } else {
             gh release upload $tag qotro.exe qotro-windows.zip --clobber
           }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

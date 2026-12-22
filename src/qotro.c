@@ -1,5 +1,11 @@
+#ifdef _WIN32
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
+#else
 #define _DEFAULT_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1452,7 +1458,9 @@ static void parse_import(void) {
         memcpy(cur_dir, full, dl); cur_dir[dl] = '\0';
     }
 
-    src = buf; cur_line = 1; next_tok();
+    src = buf;
+    if ((unsigned char)src[0] == 0xEF && (unsigned char)src[1] == 0xBB && (unsigned char)src[2] == 0xBF) src += 3;
+    cur_line = 1; next_tok();
     while (cur.type != TOK_EOF) parse_stmt();
 
     src = saved_src; cur = saved_cur; cur_line = saved_line;
@@ -2191,7 +2199,9 @@ int main(int argc, char **argv) {
     fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
     char *buf = malloc((size_t)sz + 1);
     size_t nr = fread(buf, 1, (size_t)sz, f); buf[nr] = '\0'; fclose(f);
-    src = buf; cur_line = 1; next_tok();
+    src = buf;
+    if ((unsigned char)src[0] == 0xEF && (unsigned char)src[1] == 0xBB && (unsigned char)src[2] == 0xBF) src += 3;
+    cur_line = 1; next_tok();
     while (cur.type != TOK_EOF) parse_stmt();
     emit(OP_HALT);
     if (use_jit) run_jit();
