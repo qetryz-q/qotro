@@ -13,7 +13,7 @@
   <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/🇬🇧_English-Переключить-1f6feb?style=for-the-badge" alt="English"></a>
   <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/🇷🇺_Русский-Активен-0969da?style=for-the-badge" alt="Русский"></a>
   <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.1.0-2ea44f?style=for-the-badge&logo=github&logoColor=white" alt="Release v1.1.0"></a>
-  <a href="./docs/index.html"><img src="https://img.shields.io/badge/🌐_Интерактивный_UI-Веб--гайд-8957e5?style=for-the-badge" alt="Interactive Web Guide"></a>
+  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/🌐_Интерактивный_UI-Онлайн--гайд-8957e5?style=for-the-badge" alt="Interactive Web Guide"></a>
 </p>
 
 **От первого портального сигнала до многопоточности с каналами, статической проверки типов, LSP и автономных бинарников.**
@@ -838,7 +838,7 @@ srv := http_listen(8080)
 <p>
   <a href="./README.md"><img src="https://img.shields.io/badge/←_Назад_в-README.md-24292f?style=for-the-badge" alt="README"></a>
   <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/🇬🇧_English_Version-GUIDE__EN.md-1f6feb?style=for-the-badge" alt="English Guide"></a>
-  <a href="./docs/index.html"><img src="https://img.shields.io/badge/🌐_Интерактивный_UI-docs%2Findex.html-8957e5?style=for-the-badge" alt="Interactive Guide"></a>
+  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/🌐_Интерактивный_UI-Онлайн--гайд-8957e5?style=for-the-badge" alt="Interactive Guide"></a>
 </p>
 
 <sub><b>Q'otro v1.1.0</b> · Полное руководство на русском языке</sub>

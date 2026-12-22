@@ -23,7 +23,7 @@ Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Got
 <p>
   <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/📖_Complete_Guide-English-1f6feb?style=for-the-badge" alt="English Guide"></a>
   <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/📖_Полный_гайд-Русский-0969da?style=for-the-badge" alt="Русский гайд"></a>
-  <a href="./docs/index.html"><img src="https://img.shields.io/badge/🌐_Interactive_UI-Web_Guide-8957e5?style=for-the-badge" alt="Interactive Web Guide"></a>
+  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/🌐_Interactive_UI-Live_Web_Guide-8957e5?style=for-the-badge" alt="Interactive Web Guide"></a>
   <a href="https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip"><img src="https://img.shields.io/badge/⬇_Download-Windows_ZIP-238636?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows ZIP"></a>
 </p>
 
@@ -166,13 +166,13 @@ Ready to master Q'otro from your very first signal to multithreaded servers? Pic
 | :--- | :--- | :--- | :--- |
 | **[`GUIDE_EN.md`](./GUIDE_EN.md)** | English | Markdown | Full 16-chapter programming manual with tables, tips, and 3 complete mini-projects |
 | **[`GUIDE_RU.md`](./GUIDE_RU.md)** | Русский | Markdown | Полное руководство из 16 глав с таблицами, советами и 3 готовыми мини-проектами |
-| **[`docs/index.html`](./docs/index.html)** | EN / RU | Interactive Web UI | Searchable dark/light web guide with instant EN/RU switch, syntax highlighting & copy buttons (`qotro-studio` → `http://127.0.0.1:8765/guide`) |
+| **[Interactive Web Guide (Online)](https://qetryz-q.github.io/qotro/)** | EN / RU | Live Web UI | Searchable dark/light web guide with instant EN/RU switch, syntax highlighting & copy buttons (offline copy: [`docs/index.html`](./docs/index.html), local `qotro-studio` → `http://127.0.0.1:8765/guide`) |
 
 <p align="center">
   <a href="./GUIDE_EN.md"><img src="./assets/logo-icon-dark.png" width="32" alt="Q'otro"></a><br>
   <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/Read_GUIDE__EN.md-English_Manual-1f6feb?style=for-the-badge" alt="Read GUIDE_EN.md"></a>
   <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/Читать_GUIDE__RU.md-Русское_руководство-0969da?style=for-the-badge" alt="Читать GUIDE_RU.md"></a>
-  <a href="./docs/index.html"><img src="https://img.shields.io/badge/Open_Web_Guide-docs%2Findex.html-8957e5?style=for-the-badge" alt="Open Web Guide"></a>
+  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/Open_Live_Web_Guide-Online-8957e5?style=for-the-badge" alt="Open Web Guide"></a>
 </p>
 
 <div align="center">
