@@ -53,10 +53,10 @@ typedef enum {
     TOK_PIPE, TOK_MES,
     TOK_LPAREN, TOK_RPAREN, TOK_LBRACE, TOK_RBRACE,
     TOK_LBRACKET, TOK_RBRACKET, TOK_COMMA, TOK_COLON
-} TokenType;
+} QTokType;
 
 typedef struct {
-    TokenType type;
+    QTokType type;
     const char *start;
     int len;
     int val;
@@ -1093,7 +1093,7 @@ static int fn_find(const char *s, int len) {
     return -1;
 }
 
-static void expect(TokenType t, const char *msg) {
+static void expect(QTokType t, const char *msg) {
     if (cur.type != t) {
         fprintf(stderr, "[line %d] Syntax error: expected %s\n", cur.line, msg);
         q_fail();
@@ -1238,7 +1238,7 @@ static QType parse_unary(void) {
 static QType parse_mul(void) {
     QType lt = parse_unary();
     while (cur.type == TOK_STAR || cur.type == TOK_SLASH || cur.type == TOK_MOD) {
-        TokenType op = cur.type; next_tok();
+        QTokType op = cur.type; next_tok();
         QType rt = parse_unary();
         if (op != TOK_MOD && (lt == TY_FLOAT || rt == TY_FLOAT) &&
             (lt == TY_FLOAT || lt == TY_INT) && (rt == TY_FLOAT || rt == TY_INT)) {
@@ -1261,7 +1261,7 @@ static QType parse_mul(void) {
 static QType parse_add(void) {
     QType lt = parse_mul();
     while (cur.type == TOK_PLUS || cur.type == TOK_MINUS) {
-        TokenType op = cur.type; next_tok();
+        QTokType op = cur.type; next_tok();
         QType rt = parse_mul();
         if (op == TOK_PLUS && lt == TY_STR && rt == TY_STR) {
             emit(OP_BUILTIN); emit(BI_CAT); emit(2);
@@ -1325,7 +1325,7 @@ static QType parse_cmp(void) {
     while (cur.type == TOK_EQEQ || cur.type == TOK_NEQ ||
            cur.type == TOK_LT || cur.type == TOK_GT ||
            cur.type == TOK_LE || cur.type == TOK_GE) {
-        TokenType op = cur.type; next_tok();
+        QTokType op = cur.type; next_tok();
         QType rt = parse_mes();
         if (lt == TY_STR && rt == TY_STR && (op == TOK_EQEQ || op == TOK_NEQ)) {
             emit(OP_BUILTIN); emit(BI_STREQ); emit(2);
