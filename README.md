@@ -10,7 +10,7 @@ Works on Termux (Android), Linux, and macOS (requires `git` and `clang`/`gcc`):
 curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh
 ```
 
-Update to the latest version:
+Update to the latest version (Linux, macOS, Termux, and Windows):
 
 ```sh
 qotro update
@@ -18,19 +18,25 @@ qotro update
 
 ### Windows (PowerShell One-Liner — No Admin Rights)
 
-Installs or updates `qotro`, `qotro-studio`, user `PATH`, and automatic syntax highlighting for **Visual Studio** and **VS Code**:
+Installs `qotro`, `qotro-studio`, user `PATH`, and automatic syntax highlighting for **Visual Studio** and **VS Code**:
 
 ```powershell
 $d="$env:LOCALAPPDATA\qotro"; mkdir $d -Force | Out-Null; curl.exe -kfsSL https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip -o "$d\q.zip"; Expand-Archive "$d\q.zip" $d -Force; rm "$d\q.zip"; $p=[Environment]::GetEnvironmentVariable("Path","User"); if($p -notlike "*$d*"){[Environment]::SetEnvironmentVariable("Path","$p;$d","User")}; $env:Path+=";$d"; $vs="$env:USERPROFILE\.vs\Extensions\qotro"; $vc="$env:USERPROFILE\.vscode\extensions\qotro"; mkdir $vs,$vc -Force | Out-Null; cp -Recurse "$d\editors\vscode\*" $vs -Force; cp -Recurse "$d\editors\vscode\*" $vc -Force; qotro --version
 ```
 
-If `curl.exe` is blocked by a firewall or proxy, download `qotro-windows.zip` in your browser from [GitHub Releases](https://github.com/qetryz-q/qotro/releases/latest) and run:
+If `curl.exe` is blocked by a firewall or proxy, download `qotro-windows.zip` in your browser from [GitHub Releases](https://github.com/qetryz-q/qotro/releases/latest) and run (automatically picks the newest `qotro-windows*.zip` in `Downloads`):
 
 ```powershell
-$d="$env:LOCALAPPDATA\qotro"; mkdir $d -Force | Out-Null; Expand-Archive "$env:USERPROFILE\Downloads\qotro-windows.zip" $d -Force; $p=[Environment]::GetEnvironmentVariable("Path","User"); if($p -notlike "*$d*"){[Environment]::SetEnvironmentVariable("Path","$p;$d","User")}; $env:Path+=";$d"; $vs="$env:USERPROFILE\.vs\Extensions\qotro"; $vc="$env:USERPROFILE\.vscode\extensions\qotro"; mkdir $vs,$vc -Force | Out-Null; cp -Recurse "$d\editors\vscode\*" $vs -Force; cp -Recurse "$d\editors\vscode\*" $vc -Force; qotro --version
+$d="$env:LOCALAPPDATA\qotro"; mkdir $d -Force | Out-Null; $z=(ls "$env:USERPROFILE\Downloads\qotro-windows*.zip" | sort LastWriteTime -Desc | select -First 1).FullName; Expand-Archive $z $d -Force; $p=[Environment]::GetEnvironmentVariable("Path","User"); if($p -notlike "*$d*"){[Environment]::SetEnvironmentVariable("Path","$p;$d","User")}; $env:Path+=";$d"; $vs="$env:USERPROFILE\.vs\Extensions\qotro"; $vc="$env:USERPROFILE\.vscode\extensions\qotro"; mkdir $vs,$vc -Force | Out-Null; cp -Recurse "$d\editors\vscode\*" $vs -Force; cp -Recurse "$d\editors\vscode\*" $vc -Force; qotro --version
 ```
 
-Restart Visual Studio or VS Code after installing to enable `.qo` syntax highlighting. To update later, re-run the same command.
+After initial installation, update anytime with:
+
+```powershell
+qotro update
+```
+
+(`qotro update` downloads the latest release using the Windows system proxy, or automatically falls back to the newest `qotro-windows*.zip` in your `Downloads` folder, updates `qotro.exe` and editor syntax highlighting, and prints the new version. Restart Visual Studio or VS Code after updating.)
 
 ## Usage
 
@@ -39,6 +45,7 @@ qotro app.qo [args...]  # run (ARM64 JIT by default on aarch64)
 qotro --vm app.qo       # run on bytecode VM
 qotro                   # start interactive REPL (or qotro --repl)
 qotro --version         # print version and backend
+qotro update            # update to the latest GitHub release
 qotro-studio            # launch pure Q'otro web IDE (http://127.0.0.1:8765)
 ```
 

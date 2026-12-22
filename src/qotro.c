@@ -38,7 +38,7 @@ typedef int q_sock_t;
 #define Q_BAD_SOCK (-1)
 #endif
 
-#define QOTRO_VERSION "0.6.1"
+#define QOTRO_VERSION "0.6.2"
 
 /* ===== LEXER ===== */
 
@@ -2143,9 +2143,107 @@ static int run_repl(void) {
     return 0;
 }
 
+#ifdef _WIN32
+static int run_win_update(const char *local_zip) {
+    const char *tmp = getenv("TEMP");
+    if (!tmp || !tmp[0]) tmp = ".";
+    char ps_path[1024];
+    snprintf(ps_path, sizeof(ps_path), "%s\\qotro_update.ps1", tmp);
+    FILE *f = fopen(ps_path, "wb");
+    if (!f) {
+        fprintf(stderr, "error: cannot write updater script\n");
+        return 1;
+    }
+    static const char *ps_script =
+        "param([string]$LocalZip = '')\r\n"
+        "$ErrorActionPreference = 'Stop'\r\n"
+        "$d = \"$env:LOCALAPPDATA\\qotro\"\r\n"
+        "New-Item -ItemType Directory -Force -Path $d | Out-Null\r\n"
+        "$zip = ''; $cleanup = $false\r\n"
+        "if ($LocalZip -ne '' -and (Test-Path $LocalZip)) {\r\n"
+        "    $zip = (Resolve-Path $LocalZip).Path\r\n"
+        "    Write-Host \"Updating from $zip...\"\r\n"
+        "} else {\r\n"
+        "    $tmp = \"$env:TEMP\\qotro-latest.zip\"\r\n"
+        "    if (Test-Path $tmp) { Remove-Item $tmp -Force }\r\n"
+        "    $url = 'https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip'\r\n"
+        "    Write-Host \"Downloading latest Q'otro release...\"\r\n"
+        "    $ok = $false\r\n"
+        "    try {\r\n"
+        "        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12\r\n"
+        "        $wc = New-Object System.Net.WebClient\r\n"
+        "        $wc.Proxy = [System.Net.WebRequest]::GetSystemWebProxy()\r\n"
+        "        $wc.Proxy.Credentials = [System.Net.CredentialCache]::DefaultNetworkCredentials\r\n"
+        "        $wc.DownloadFile($url, $tmp)\r\n"
+        "        if ((Test-Path $tmp) -and ((Get-Item $tmp).Length -gt 10000)) { $ok = $true }\r\n"
+        "    } catch {}\r\n"
+        "    if (-not $ok) {\r\n"
+        "        try {\r\n"
+        "            & curl.exe -kfsSL $url -o $tmp 2>$null\r\n"
+        "            if ($LASTEXITCODE -eq 0 -and (Test-Path $tmp) -and ((Get-Item $tmp).Length -gt 10000)) { $ok = $true }\r\n"
+        "        } catch {}\r\n"
+        "    }\r\n"
+        "    if ($ok) {\r\n"
+        "        $zip = $tmp; $cleanup = $true\r\n"
+        "    } else {\r\n"
+        "        Write-Host 'Direct download blocked. Checking Downloads folder...'\r\n"
+        "        $dl = Get-ChildItem \"$env:USERPROFILE\\Downloads\\qotro-windows*.zip\" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1\r\n"
+        "        if ($dl) {\r\n"
+        "            $zip = $dl.FullName\r\n"
+        "            Write-Host \"Using $($dl.Name) ($($dl.LastWriteTime.ToString('yyyy-MM-dd HH:mm')))\"\r\n"
+        "        } else {\r\n"
+        "            Write-Host 'Download qotro-windows.zip in your browser from:'\r\n"
+        "            Write-Host 'https://github.com/qetryz-q/qotro/releases/latest'\r\n"
+        "            Write-Host 'Then run: qotro update'\r\n"
+        "            exit 1\r\n"
+        "        }\r\n"
+        "    }\r\n"
+        "}\r\n"
+        "$exe = \"$d\\qotro.exe\"; $old = \"$d\\qotro.exe.old\"\r\n"
+        "if (Test-Path $old) { Remove-Item $old -Force -ErrorAction SilentlyContinue }\r\n"
+        "if (Test-Path $exe) { Move-Item $exe $old -Force }\r\n"
+        "Expand-Archive -Path $zip -DestinationPath $d -Force\r\n"
+        "if ($cleanup -and (Test-Path $zip)) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }\r\n"
+        "$p = [Environment]::GetEnvironmentVariable('Path', 'User')\r\n"
+        "if ($p -notlike \"*$d*\") { [Environment]::SetEnvironmentVariable('Path', \"$p;$d\", 'User') }\r\n"
+        "if (Test-Path \"$d\\editors\\vscode\") {\r\n"
+        "    $vs = \"$env:USERPROFILE\\.vs\\Extensions\\qotro\"\r\n"
+        "    $vc = \"$env:USERPROFILE\\.vscode\\extensions\\qotro\"\r\n"
+        "    New-Item -ItemType Directory -Force -Path $vs, $vc | Out-Null\r\n"
+        "    Copy-Item -Recurse \"$d\\editors\\vscode\\*\" $vs -Force\r\n"
+        "    Copy-Item -Recurse \"$d\\editors\\vscode\\*\" $vc -Force\r\n"
+        "    Write-Host 'Updated Visual Studio and VS Code syntax highlighting.'\r\n"
+        "}\r\n"
+        "& \"$d\\qotro.exe\" --version\r\n";
+    fwrite(ps_script, 1, strlen(ps_script), f);
+    fclose(f);
+    char cmd[2048];
+    if (local_zip && local_zip[0]) {
+        snprintf(cmd, sizeof(cmd),
+            "powershell -NoProfile -ExecutionPolicy Bypass -File \"%s\" \"%s\"",
+            ps_path, local_zip);
+    } else {
+        snprintf(cmd, sizeof(cmd),
+            "powershell -NoProfile -ExecutionPolicy Bypass -File \"%s\"",
+            ps_path);
+    }
+    int rc = system(cmd);
+    remove(ps_path);
+    return rc;
+}
+#endif
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
+    {
+        const char *la = getenv("LOCALAPPDATA");
+        if (la && la[0]) {
+            char oldp[1024];
+            snprintf(oldp, sizeof(oldp), "%s\\qotro\\qotro.exe.old", la);
+            remove(oldp);
+        }
+    }
 #endif
     q_start_ms = raw_time_ms();
     if (argc >= 2 && (!strcmp(argv[1], "--version") || !strcmp(argv[1], "-v"))) {
@@ -2160,8 +2258,7 @@ int main(int argc, char **argv) {
     }
     if (argc >= 2 && !strcmp(argv[1], "update")) {
 #ifdef _WIN32
-        printf("Download the latest qotro.exe from:\nhttps://github.com/qetryz-q/qotro/releases/latest\n");
-        return 0;
+        return run_win_update(argc >= 3 ? argv[2] : NULL);
 #else
         printf("Updating Q'otro from GitHub...\n");
         return system("curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh");
