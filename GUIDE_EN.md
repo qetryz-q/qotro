@@ -1,874 +1,1012 @@
-<div align="center">
+# Q'otro v1.2.0 — Complete Guide from Scratch
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/logo-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="./assets/logo.png">
-  <img src="./assets/logo.png" width="130" alt="Q'otro Logo">
-</picture>
+> **Q'otro** (`.qo`) is an unusual, general-purpose programming language written in 100% pure C with zero external dependencies and no Python.
 
-# Q'otro v1.2 — Complete Programming Guide
-
-<p>
-  <a href="./README.md"><img src="https://img.shields.io/badge/←_README-Home-3f3f46?style=for-the-badge&labelColor=18181b" alt="README"></a>
-  <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/EN_English-Active-f4f4f5?style=for-the-badge&labelColor=18181b" alt="English"></a>
-  <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/RU_Русский-Switch-3f3f46?style=for-the-badge&labelColor=18181b" alt="Русский"></a>
-  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.2.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.2.0"></a>
-  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/WEB_Interactive_UI-Live_Web_Guide-f4f4f5?style=for-the-badge&labelColor=18181b" alt="Interactive Web Guide"></a>
-</p>
-
-**From your first portal signal to multithreaded channels, static checking, LSP tooling, and standalone binaries.**
-
-</div>
-
----
+> 🌐 [Interactive Web Guide](https://qetryz-q.github.io/qotro/) · 🇷🇺 [Русское руководство (`GUIDE_RU.md`)](./GUIDE_RU.md) · 📦 [GitHub Repository](https://github.com/qetryz-q/qotro)
 
 ## Table of Contents
 
-1. [Philosophy, Setup & Your First Program](#1-philosophy-setup--your-first-program)
-2. [Comments, Types, Conversions & String Interpolation](#2-comments-types-conversions--string-interpolation)
-3. [Bindings, Constants & Destructuring](#3-bindings-constants--destructuring)
-4. [Portal Functions (`q'`)](#4-portal-functions-q)
-5. [Function Attributes (`<...>`)](#5-function-attributes-)
-6. [Signal Channels: Attributed Output (`~>>`) & Input (`<<~`)](#6-signal-channels-attributed-output---input-)
-7. [Operators, Mesorithm, Ranges, Pipelines & Composition](#7-operators-mesorithm-ranges-pipelines--composition)
-8. [Control Flow: Branches (`?`), Pattern Matching (`??`) & Orbits (`@`)](#8-control-flow-branches--pattern-matching--orbits-)
-9. [Collections & Strings](#9-collections--strings)
-10. [Forms (Structs) & Methods](#10-forms-structs--methods)
-11. [Structured Error Handling (`guard` / `trap` / `fault`)](#11-structured-error-handling-guard--trap--fault)
-12. [True Multithreading & Channels](#12-true-multithreading--channels)
-13. [Modules (`link`) & Standard Library (`std/`)](#13-modules-link--standard-library-std)
-14. [Batteries Included: Files, JSON, HTTP, KV DB, Math, 2D GFX & GC](#14-batteries-included-files-json-http-kv-db-math-2d-gfx--gc)
-15. [Tooling & Production Deployment](#15-tooling--production-deployment)
-16. [Three Complete End-to-End Mini-Projects](#16-three-complete-end-to-end-mini-projects)
+- [01. What is Q'otro, Installation & Your First Program](#start)
+- [02. Variables, Constants, Types & Operators](#basics)
+- [03. Output (~>>) & User Input (<<~)](#io)
+- [04. Functions (q'), Return (^), Guard Arms & Lambdas](#functions)
+- [05. Conditions (?, ?!, !) & Pattern Matching (??)](#control)
+- [06. Loops (@), Ranges, stop & skip](#loops)
+- [07. Arrays, Tuples, Maps & String Builtins](#collections)
+- [08. Structs (form) & Methods](#forms)
+- [09. Error Handling (guard, trap, fault)](#errors)
+- [10. Function Attributes (<...>) & Pipelines (|>, <|, >>)](#attrs_pipes)
+- [11. Modules (link), Standard Library & Package Manager](#modules)
+- [12. Multithreading, Channels & select](#threads)
+- [13. Binary Data (Bytes) & C FFI](#bytes_ffi)
+- [14. Files, JSON, KV Database, Regex, Time & ZIP](#storage_sys)
+- [15. Networking (HTTP, TCP/UDP, WebSockets) & Subprocesses](#net_proc)
+- [16. 2D Graphics, Audio/SFX, PNG/BMP & GUI (std/ui.qo)](#graphics_audio)
+- [17. CLI Tools, JIT, Single-Binary Builds & 3 Complete Projects](#tools_projects)
 
----
+<a id="start"></a>
 
-## 1. Philosophy, Setup & Your First Program
+## 01. What is Q'otro, Installation & Your First Program
 
-Q'otro is an **independent, zero-Python programming language written in pure C**. Its syntax intentionally avoids Pythonic conventions (`def`, `print`, indentation blocks):
+**Q'otro** (`.qo`) is an unusual, general-purpose programming language written in **100% pure C** with zero external compile-time libraries and no Python. You can use it for CLI tools, scripts, multithreaded network servers, binary protocols, 2D games, desktop utilities, and single-file executables.
 
-- **Functions are portals (`q'`)**: inputs and behavioral attributes enter on the left, logic sits inside `{ ... }`, and the portal's name appears **at the end** after `=>`.
-- **I/O uses attributed signal channels (`~>>` / `<<~`)** instead of plain `print()` / `input()`.
-- **Control flow uses compact geometric glyphs** (`?`, `?!`, `!`, `??`, `@`, `|>`, `<|`, `>>`).
-- **Execution is fast and standalone**: Computed Goto bytecode VM, native ARM64 JIT compiler, 64-bit tagged `QVal` runtime with Mark-and-Sweep GC, and single-file QVFS executable bundling.
+Its syntax looks different from Python or JavaScript at first glance because it replaces common keywords (`def`, `if`, `else`, `for`, `while`, `print`, `return`) with short symbols. Once you learn **6 core symbols**, reading and writing Q'otro becomes fast and predictable.
+
+### How Q'otro compares to familiar languages
+
+| Concept | Python / JavaScript | Q'otro (.qo) |
+| :--- | :--- | :--- |
+| Comment | `# comment` / `// comment` | `;; comment` (block: `;* ... *;`) |
+| Create variable | `x = 10` / `let x = 10` | `x := 10` (reassign later with `x = 20`) |
+| Constant | `const PI = 3.14` | `PI ::= 3.14` |
+| Print output | `print("Hi", x)` / `console.log` | `~>> "Hi ${x}"` |
+| Read user input | `input("Name: ")` | `<<~ <prompt: "Name: ">` |
+| If / Else if / Else | `if / elif / else` | `? cond { } ?! other { } ! { }` |
+| Loop (for / while) | `for i in range(5):` / `while c:` | `@ i <- 0..5 { }` / `@ c { }` |
+| Function & return | `def add(a, b): return a + b` | `q'(a, b) { ^ a + b } => add` |
+| Error handling | `try: ... except e:` | `guard { ... } trap e { ... }` |
 
 ### Installation
 
-**Termux (Android), Linux & macOS:**
+**Android Termux, Linux, and macOS** (requires `git` and `clang` or `gcc`):
+
+**Terminal (Termux / Linux / macOS)**
 ```sh
 curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh
 qotro --version
 ```
 
-**Windows (PowerShell — no admin rights needed):**
-```powershell
+**Windows (PowerShell, no admin rights required)**:
+
+**PowerShell (Windows)**
+```sh
 $dir = "$env:LOCALAPPDATA\qotro"
 New-Item -ItemType Directory -Force $dir | Out-Null
 Invoke-WebRequest -Uri "https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip" -OutFile "$dir\qotro-windows.zip"
 Expand-Archive -Path "$dir\qotro-windows.zip" -DestinationPath $dir -Force
 Remove-Item "$dir\qotro-windows.zip"
-qotro --version
+& "$dir\qotro.exe" --version
 ```
 
-### Your First Program (`hello.qo`)
+### Your first program
 
+Create a file named `hello.qo`. Notice that Q'otro does **not** require a `main()` function or semicolons at the end of lines — code runs from top to bottom:
+
+**hello.qo**
 ```qotro
-;; hello.qo — first signal from Q'otro
-name ::= "Traveler"
-~>> <tag: "BOOT", color: "cyan", time: true> "Welcome, ${name}!"
+;; Single-line comments start with two semicolons
+;* Block comments can span multiple lines
+   and even ;* be nested inside each other *; *;
+
+name := "World"
+~>> "Hello, ${name}!"
+~>> "2 + 2 = ${2 + 2}"
+```
+*Output:*
+```text
+Hello, World!
+2 + 2 = 4
 ```
 
-Run it:
+Run it from your terminal:
+
+**Run**
 ```sh
 qotro hello.qo
 ```
 
-### Interactive REPL & Studio Web IDE
-
-```sh
-qotro          # launches the multi-line REPL (prompt: q'~>)
-qotro-studio   # starts the pure-Q'otro IDE at http://127.0.0.1:8765
-               # and the interactive web guide at http://127.0.0.1:8765/guide
-```
-
 > [!TIP]
-> On Termux/Linux/macOS, you can make a `.qo` script directly executable by placing `#!/usr/bin/env qotro` on line 1 and running `chmod +x script.qo`.
+> **Interactive playground (REPL):** Run `qotro` with no arguments to open the interactive REPL (`q'~>`). Type any expression or multi-line block and press Enter to test ideas immediately.
 
----
+<a id="basics"></a>
 
-## 2. Comments, Types, Conversions & String Interpolation
+## 02. Variables, Constants, Types & Operators
 
-### Comments
+In Q'otro, **creating** a variable and **changing** an existing variable use different operators. This prevents accidental typos from silently creating new variables.
 
+- `x := 10` — **declare** a new mutable variable `x`.
+- `x = 20` — **reassign** an already declared variable `x`.
+- `PI ::= 3.14159` — **declare a constant** (cannot be reassigned later).
+
+**variables.qo**
 ```qotro
-;; Single-line comment
+score := 0          ;; create variable
+score = score + 10  ;; update it
+score += 5          ;; shorthand update (+=, -=, *=, /=)
 
-;*
-   Multi-line block comment.
-   ;* Nested block comments are fully supported! *;
-   Everything here is ignored cleanly.
-*;
+MAX_HP ::= 100      ;; constant
+
+;; Optional type annotations (checked by `qotro check`)
+level: int := 3
+ratio: float := 0.75
+active: bool := true
+
+;; Destructuring: unpack a tuple or array into multiple variables
+(x, y) := (10, 20)
+~>> "score=${score}, max=${MAX_HP}, pos=(${x}, ${y})"
 ```
-
-### Core Types
-
-| Type | Examples | `typeof(v)` |
-| :--- | :--- | :--- |
-| Integer (64-bit signed) | `0`, `42`, `-17` | `"int"` |
-| Floating-point (IEEE 754) | `3.14`, `-0.5`, `1.0` | `"float"` |
-| Boolean | `true`, `false` | `"bool"` |
-| String (UTF-8) | `"Q'otro"`, `"line1\nline2"` | `"str"` |
-| Nil (absence of value) | `nil` | `"nil"` |
-| Array | `[1, 2, 3]` | `"arr"` |
-| Tuple | `(10, 20)` | `"tuple"` |
-| Map | `{ name: "Q'otro", ver: 1 }` | `"map"` |
-| Function / Closure | `q'(x) => x + 1` | `"fn"` |
-| Form instance | `Vec2(1.0, 2.0)` | `"form"` (or form name) |
-
-### Type Conversions & Inspection
-
-```qotro
-~>> typeof(42)          ;; "int"
-~>> typeof(3.14)        ;; "float"
-~>> typeof("hi")        ;; "str"
-~>> int("123") + 7      ;; 130
-~>> float(5) / 2.0      ;; 2.5
-~>> str(42) + " units"  ;; "42 units"
-~>> bool(0)             ;; false
-~>> bool("non-empty")   ;; true
-```
-
-### String Interpolation
-
-Embed any expression inside double-quoted strings with `${...}`:
-
-```qotro
-lang := "Q'otro"
-ver := 1.1
-~>> "Running ${lang} v${ver} -> next major is ${int(ver) + 1}"
-```
-
-> [!NOTE]
-> Escape literal quotes with `\"`, backslashes with `\\`, newlines with `\n`, tabs with `\t`, and a literal dollar-brace with `\$`.
-
----
-
-## 3. Bindings, Constants & Destructuring
-
-| Syntax | Meaning | Example |
-| :--- | :--- | :--- |
-| `:=` | Mutable binding | `score := 0` |
-| `::=` | Immutable constant | `TAU ::= 6.283185` |
-| `: Type :=` | Typed mutable binding | `count: int := 10` |
-| `=` | Reassignment | `score = 42` |
-| `+= -= *= /= %=` | Compound assignment | `score += 8` |
-| `(a, b) := expr` | Destructuring assignment | `(x, y) := (10, 20)` |
-
-```qotro
-PI ::= 3.14159265
-radius: float := 4.0
-area := PI * radius * radius
-~>> "area = ${area}"
-
-;; Compound mutations
-hp := 100
-hp -= 25
-hp *= 2
-~>> "hp = ${hp}" ;; 150
-
-;; Destructuring tuples and arrays with (...)
-(lat, lon) := (55.75, 37.61)
-(first, second) := ["alpha", "beta"]
-~>> "${lat},${lon} :: ${first}/${second}"
+*Output:*
+```text
+score=15, max=100, pos=(10, 20)
 ```
 
 > [!WARNING]
-> Attempting to reassign a constant declared with `::=` is rejected. Use `::=` for configuration values, mathematical constants, and lookup tables.
+> **Common Mistake:** Writing `x = 10` without first declaring `x := ...` causes an error (`undefined variable`), and reassigning a `::=` constant also causes an error.
 
----
+### Built-in Data Types
 
-## 4. Portal Functions (`q'`)
+| Type | Example | Description |
+| :--- | :--- | :--- |
+| `int` | `42`, `-7`, `0xFF`, `0b1010` | 64-bit signed integer (supports hex `0x` and binary `0b`) |
+| `float` | `3.14`, `-0.5` | 64-bit floating-point number |
+| `bool` | `true`, `false` | Boolean truth value |
+| `str` | `"hello"`, `"sum=${a+b}"` | UTF-8 string with `${...}` interpolation |
+| `nil` | `nil` | Absence of a value (like `None` / `null`) |
+| `array` | `[1, 2, 3]` | Ordered, mutable dynamic list |
+| `tuple` | `(10, "ok")` | Lightweight fixed group of values |
+| `map` | `{ "a": 1, "b": 2 }` | Key-value dictionary / hash map |
+| `Bytes` | `bytes(16)` | Mutable raw binary byte buffer |
 
-In Q'otro, functions are declared as **portals** starting with `q'`. Think of it as data entering a portal on the left, transforming inside, and emerging under a name on the right:
+### String Interpolation & Type Conversion
 
+Any expression inside `${...}` inside double quotes is evaluated and inserted into the string. Use `int()`, `float()`, `str()`, `bool()`, and `typeof()` to convert or inspect values.
+
+**types_ops.qo**
 ```qotro
-q'(params...) <attributes> : ReturnType {
-    | condition => ^ value
-    | _         => ^ fallback
-} => function_name
+a := 7
+b := 2
+~>> "div=${a / b}, mod=${a % b}, pow=${pow(2, 8)}"
+~>> "hex=${0xFF}, bin=${0b1010}"
+
+raw := "42"
+num := int(raw) + 8
+~>> "num=${num}, type=${typeof(num)}"
+
+;; Logic operators: && (and), || (or), ! (not)
+is_valid := num > 40 && !(a == b)
+~>> "valid=${is_valid}"
+```
+*Output:*
+```text
+div=3.5, mod=1, pow=256
+hex=255, bin=10
+num=50, type=int
+valid=true
 ```
 
-### Standard Portal with Guard Arms & `^` Return
+<a id="io"></a>
 
+## 03. Output (~>>) & User Input (<<~)
+
+Think of `~>>` as **sending data out** (printing to the terminal or a file), and `<<~` as **pulling data in** (reading from the user). Both accept optional formatting attributes inside `<...>`.
+
+### Printing with ~>>
+
+**output.qo**
 ```qotro
-q'(n: int) : str {
-    | n < 0  => ^ "negative"
-    | n == 0 => ^ "zero"
-    | _      => ^ "positive"
-} => sign_label
+;; Basic print (adds a newline automatically)
+~>> "Simple message"
 
-~>> [sign_label(-5), sign_label(0), sign_label(9)]
+;; Multiple values separated by a custom separator
+~>> <sep: " | "> ["Alice", 24, true]
+
+;; Styled log with tag, color, and timestamp
+~>> <tag: "INFO", color: "cyan", time: true> "Server started"
+
+;; Print as JSON or write directly to a file
+~>> <json: true> { "user": "alex", "ok": true }
+~>> <to: "file:app.log", tag: "LOG"> "Saved a line"
+~>> <repeat: 20, end: "\n"> "-"
+```
+*Output:*
+```text
+Simple message
+Alice | 24 | true
+[12:30:05] [INFO] Server started
+{"user":"alex","ok":true}
+--------------------
 ```
 
-### Default Arguments & Short Form
-
-```qotro
-q'(name: str, greeting: str = "Signal received") => "${greeting}, ${name}!" => greet
-
-~>> greet("Pilot")
-~>> greet("Nova", "Docking cleared")
-```
-
-### Lambdas & First-Class Closures
-
-Omit `=> name` to create an anonymous portal function:
-
-```qotro
-make_adder := q'(base: int) {
-    ^ q'(x: int) => base + x
-}
-
-add10 := make_adder(10)
-~>> add10(32) ;; 42
-```
-
-### Mutual Recursion & Block Bodies
-
-```qotro
-q'(n: int) {
-    | n == 0 => ^ true
-    | _      => ^ is_odd(n - 1)
-} => is_even
-
-q'(n: int) {
-    | n == 0 => ^ false
-    | _      => ^ is_even(n - 1)
-} => is_odd
-
-~>> (is_even(10), is_odd(10)) ;; (true, false)
-```
-
-> [!TIP]
-> Inside guard arms (`| cond => expr`), `^` is optional for single return expressions — `| n <= 1 => n` and `| n <= 1 => ^ n` both work cleanly.
-
----
-
-## 5. Function Attributes (`<...>`)
-
-Attach declarative superpowers right after `q'(...)`. Attributes can be freely combined with commas: `<memo, pure>`.
-
-| Attribute | Behavior |
+| Attribute on ~>> | What it does |
 | :--- | :--- |
-| `<memo>` | Caches return values keyed by arguments (huge speedup for recursion) |
-| `<pure>` | Enforces purity: blocks I/O, files, HTTP, `rand`, `sleep`, and global/outer mutations (raises catchable `fault`) |
-| `<trace>` | Prints live indented call/return traces (`~> fn(...)` and `<= fn => result`) |
-| `<once>` | Evaluates body only once and returns the cached result forever |
-| `<retry: N>` | Automatically retries the body up to `N` times when a `fault` occurs |
-| `<state: x = 0>` | Attaches a private persistent memory cell directly to the function |
-| `<state(a = 0, b = "ok")>` | Attaches multiple private persistent memory cells to the function |
+| `tag: "OK"` | Prefixes output with `[OK]` |
+| `color: "cyan"` | ANSI color: `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `gray`, `bold` |
+| `time: true` | Prepends current `[HH:MM:SS]` timestamp |
+| `sep: ", "` | Separator between multiple arguments (default: space) |
+| `end: ""` | Ending string instead of newline `\n` |
+| `json: true` | Formats maps/arrays as JSON text |
+| `repeat: N` | Repeats the output N times |
+| `pad: N` | Pads output width to N characters |
+| `to: "..."` | `"out"`, `"err"`, `"file:path"` (append), `"file!:path"` (overwrite) |
 
-### `<memo>` + `<pure>`
+### Reading Input with <<~
 
+Use `<<~` to read a line from the keyboard. You can show a prompt, automatically convert to `int` or `float`, and provide a `default` fallback if the user presses Enter on an empty line:
+
+**input.qo**
 ```qotro
-q'(n: int) <memo, pure> {
-    | n <= 1 => ^ n
-    | _      => ^ fib(n - 1) + fib(n - 2)
-} => fib
+name := <<~ <prompt: "Your name: ", default: "Guest">
+age  := <<~ <prompt: "Your age: ", as: "int", default: 18>
 
-~>> fib(40) ;; instant!
+~>> <color: "green"> "Welcome, ${name}! In 5 years you will be ${age + 5}."
+```
+*Output:*
+```text
+Your name: Alex
+Your age: 20
+Welcome, Alex! In 5 years you will be 25.
 ```
 
-### `<state>` — Persistent Organ Memory
+<a id="functions"></a>
 
+## 04. Functions (q'), Return (^), Guard Arms & Lambdas
+
+Functions are the most distinctive part of Q'otro. Instead of putting the name at the beginning (`def add(a, b)`), Q'otro puts the **parameters on the left**, the **body in the middle**, and the **function name at the end after `=>`**:
+
+`q'(params) { body } => function_name` — read it left-to-right as: *"Take these inputs, run this block, and bind the result as `function_name`."*
+
+To return a value from a block function, use the caret symbol **`^`** (just like `return` in other languages).
+
+**functions.qo**
 ```qotro
-q'(step: int = 1) <state(total = 0, calls = 0)> {
-    total += step
-    calls += 1
-    ^ (calls, total)
-} => odometer
+;; 1. Standard multi-line function
+q'(a: int, b: int) : int {
+    sum := a + b
+    ^ sum
+} => add
 
-~>> odometer(10) ;; (1, 10)
-~>> odometer(5)  ;; (2, 15)
-~>> odometer()   ;; (3, 16)
+;; 2. Short one-line function (no braces, no ^ needed)
+q'(x) => x * 2 => double
+
+;; 3. Default parameter values
+q'(name: str, greeting: str = "Hello") {
+    ^ "${greeting}, ${name}!"
+} => greet
+
+~>> add(3, 4)
+~>> double(15)
+~>> greet("Sam")
+~>> greet("Sam", "Hi")
+```
+*Output:*
+```text
+7
+30
+Hello, Sam!
+Hi, Sam!
 ```
 
-### `<retry: N>`, `<once>`, and `<trace>`
+> [!WARNING]
+> **Common Mistake: Forgetting ^:** Inside `{ ... }`, you must write `^ value` to return a result. If you leave out `^`, the function returns `nil`. Only short arrow functions (`q'(x) => expr => name`) return automatically.
 
+### Guard Arms Inside Functions
+
+When a function chooses between several cases (like recursion or grading), you can write clean **guard arms** starting with `|` directly inside `{ ... }`. Use `_` as the default fallback case:
+
+**guards.qo**
 ```qotro
-attempts := 0
-q'() <retry: 3> {
-    attempts += 1
-    ? attempts < 3 { fault "transient glitch #${attempts}" }
-    ^ "connected on try ${attempts}"
-} => connect
+q'(score: int) : str {
+    | score >= 90 => ^ "A"
+    | score >= 75 => ^ "B"
+    | score >= 60 => ^ "C"
+    | _           => ^ "F"
+} => letter_grade
 
-q'() <once> {
-    ~>> "Computing expensive config once..."
-    ^ "CFG-V11"
-} => load_cfg
+;; Recursive factorial with guard arms
+q'(n: int) : int {
+    | n <= 1 => ^ 1
+    | _      => ^ n * fact(n - 1)
+} => fact
 
-q'(x: int) <trace> {
-    | x <= 0 => ^ 0
-    | _      => ^ x + tri(x - 1)
-} => tri
-
-~>> connect()
-~>> (load_cfg(), load_cfg())
-~>> tri(3)
+~>> "Grade: ${letter_grade(82)}, 5! = ${fact(5)}"
+```
+*Output:*
+```text
+Grade: B, 5! = 120
 ```
 
----
+### Anonymous Functions (Lambdas) & Closures
 
-## 6. Signal Channels: Attributed Output (`~>>`) & Input (`<<~`)
+Omit `=> name` to create a lambda value that you can store in a variable or pass directly to `map`, `filter`, or `go`:
 
-### Output Emitter (`~>>`)
-
-`~>>` sends values through a configurable channel using `<key: value, ...>`:
-
-| Attribute | Values / Type | Effect |
-| :--- | :--- | :--- |
-| `tag` | `str` | Prepends `[TAG]` badge before the message |
-| `color` | `"red"`, `"green"`, `"yellow"`, `"blue"`, `"magenta"`, `"cyan"`, `"white"`, `"gray"`, `"bold"` | ANSI color styling |
-| `end` | `str` | Line terminator (default `"\n"`) |
-| `sep` | `str` | Separator between tuple/multi elements (default `" "`) |
-| `to` | `"out"`, `"err"`, `"file:path"`, `"file!:path"` | Destination (`file:` appends, `file!:` overwrites) |
-| `time` | `bool` | Prepends elapsed timestamp |
-| `repeat` | `int` | Repeats output `N` times |
-| `json` | `bool` | Serializes value as JSON |
-| `pad` | `int` | Pads output to minimum width |
-
+**lambdas.qo**
 ```qotro
-~>> <tag: "OK", color: "green", time: true> "Reactor online"
-~>> <sep: " -> "> ("origin", "orbit", "qotro")
-~>> <json: true> { lang: "Q'otro", version: 1.1, fast: true }
-~>> <tag: "LOG", to: "file:session.log"> "Saved event"
-~>> <end: " | ", repeat: 3> "*"
-~>> ""
+square := q'(x) => x * x
+
+;; Closure capturing an outer variable
+q'(factor: int) {
+    ^ q'(x) => x * factor
+} => make_multiplier
+
+triple := make_multiplier(3)
+~>> "square(6)=${square(6)}, triple(7)=${triple(7)}"
+```
+*Output:*
+```text
+square(6)=36, triple(7)=21
 ```
 
-### Input Receiver (`<<~`)
+<a id="control"></a>
 
-| Attribute | Values / Type | Effect |
-| :--- | :--- | :--- |
-| `prompt` | `str` | Text printed before reading input |
-| `as` | `"str"`, `"int"`, `"float"` | Automatic parsing & conversion |
-| `default` | any | Fallback value if input is empty |
+## 05. Conditions (?, ?!, !) & Pattern Matching (??)
 
+Instead of `if`, `elif`, and `else`, Q'otro uses three intuitive punctuation marks:
+
+- `? condition { ... }` — **if** (ask a question)
+- `?! other_condition { ... }` — **else if** (otherwise ask another question)
+- `! { ... }` — **else** (fallback when none matched)
+
+**conditions.qo**
 ```qotro
-name := <<~ <prompt: "Callsign: ", default: "Pilot">
-age  := <<~ <prompt: "Age: ", as: "int", default: 18>
-gain := <<~ <prompt: "Gain (0.0-1.0): ", as: "float", default: 0.5>
-~>> "Hi ${name}, age=${age}, gain=${gain}"
-```
+temp := 18
 
----
-
-## 7. Operators, Mesorithm, Ranges, Pipelines & Composition
-
-### Arithmetic, Comparison & Logical
-
-- Arithmetic: `+`, `-`, `*`, `/`, `%`
-- Comparison: `==`, `!=`, `<`, `<=`, `>`, `>=`
-- Logical (short-circuit): `&&`, `||`, `!`
-
-### Mesorithm (`~>`, `mes`, `ames`)
-
-Q'otro includes native interpolation primitives:
-- `a ~> b` — midpoint between `a` and `b` (`(a + b) / 2`)
-- `mes(a, b, t)` — linear interpolation `a + (b - a) * t`
-- `ames(a, b, x)` — inverse interpolation `(x - a) / (b - a)`
-
-```qotro
-~>> 10 ~> 20          ;; 15.0
-~>> mes(0, 100, 0.25) ;; 25.0
-~>> ames(0, 100, 75)  ;; 0.75
-```
-
-### Ranges (`..` and `..=`)
-
-- `0..5` — exclusive range: `0, 1, 2, 3, 4`
-- `0..=5` — inclusive range: `0, 1, 2, 3, 4, 5`
-
-### Pipelines (`|>`, `<|`) & Composition (`>>`)
-
-```qotro
-q'(x) => x * 2 => dbl
-q'(x) => x + 3 => add3
-
-;; Forward pipe
-~>> 5 |> dbl |> add3         ;; 13
-
-;; Reverse apply
-~>> add3 <| (dbl <| 5)       ;; 13
-
-;; Left-to-right function composition
-transform := dbl >> add3
-~>> transform(5)             ;; 13
-```
-
----
-
-## 8. Control Flow: Branches (`?`), Pattern Matching (`??`) & Orbits (`@`)
-
-### Conditional Branches (`?` / `?!` / `!`)
-
-```qotro
-temp := 32
-? temp > 30 {
-    ~>> "Hot"
-} ?! temp > 15 {
+? temp >= 25 {
+    ~>> "Warm"
+} ?! temp >= 12 {
     ~>> "Mild"
 } ! {
     ~>> "Cold"
 }
 ```
+*Output:*
+```text
+Mild
+```
 
-### Pattern Matching (`??`)
+> [!WARNING]
+> **Common Mistake:** Always put `{ ... }` braces around the body of `?`, `?!`, and `!`. Also note that else-if is `?!`, not `elif`.
 
-`??` works as both a statement and an expression, supporting literals, OR-patterns (`|`), inclusive/exclusive ranges, tuple destructuring, conditional guards (`?`), and wildcard (`_`):
+### Pattern Matching with ??
 
+When you want to compare one value against many possibilities, use **`??`**. It supports exact values, multiple options (`1 | 2`), inclusive ranges (`3..=9`), tuple unpacking (`(x, 0)`), extra conditions (`?`), and the wildcard `_`.
+
+Best of all, `??` returns a value, so you can assign it straight to a variable:
+
+**match.qo**
 ```qotro
-q'(code) => ?? code {
-    | 200 | 201         => "success"
-    | 300..=399         => "redirect"
-    | 404               => "not found"
-    | 500..=599         => "server error"
-    | _                 => "other"
+q'(code: int) : str {
+    label := ?? code {
+        | 200          => "OK"
+        | 301 | 302    => "Redirect"
+        | 400..=499    => "Client Error"
+        | 500..=599    => "Server Error"
+        | _            => "Unknown"
+    }
+    ^ label
 } => http_label
 
-q'(pt) => ?? pt {
-    | (0, 0)            => "origin"
-    | (x, y) ? x == y   => "diagonal (${x})"
-    | (1 | 2, y)        => "near-axis y=${y}"
-    | (x, y)            => "point (${x}, ${y})"
-} => describe
-
-~>> http_label(201)
-~>> [describe((0, 0)), describe((4, 4)), describe((2, 9)), describe((7, 3))]
-```
-
-### Orbits / Loops (`@`)
-
-```qotro
-;; Infinite orbit with stop
-n := 0
-@ {
-    n += 1
-    ? n == 3 { skip }
-    ? n > 5  { stop }
-    ~>> "tick ${n}"
+;; Matching tuples with guards
+point := (0, 5)
+desc := ?? point {
+    | (0, 0)         => "origin"
+    | (0, y) ? y > 0 => "positive Y axis (${y})"
+    | (x, y)         => "point (${x}, ${y})"
 }
 
-;; While orbit
-k := 3
-@ k > 0 {
-    ~>> "T-${k}"
-    k -= 1
+~>> http_label(404)
+~>> desc
+```
+*Output:*
+```text
+Client Error
+positive Y axis (5)
+```
+
+<a id="loops"></a>
+
+## 06. Loops (@), Ranges, stop & skip
+
+Q'otro uses a single loop symbol **`@`** for both `while` loops and `for` loops. You can also exit a loop early with **`stop`** (break) or jump to the next iteration with **`skip`** (continue).
+
+### All 4 Loop Patterns
+
+**loops.qo**
+```qotro
+;; 1. While-style loop (runs while condition is true)
+n := 3
+@ n > 0 {
+    ~>> "Countdown: ${n}"
+    n -= 1
 }
 
-;; Range, array, string & map iteration
-@ i <- 0..=4 { ~>> i }
-@ (idx, ch) <- "Q'OTRO" { ~>> "${idx}:${ch}" }
-@ (key, val) <- { a: 1, b: 2 } { ~>> "${key}=${val}" }
-```
+;; 2. Range loop: 0..4 excludes 4 (0,1,2,3); 1..=4 includes 4 (1,2,3,4)
+sum := 0
+@ i <- 1..=5 {
+    sum += i
+}
+~>> "Sum 1..=5 = ${sum}"
 
----
-
-## 9. Collections & Strings
-
-### Arrays, Tuples & Maps
-
-```qotro
-arr := [10, 20, 30]
-push(arr, 40)
-last := pop(arr)
-~>> (arr, last, len(arr), slice(arr, 0, 2))
-
-tup := (1, "two", true)
-~>> tup[1] ;; "two"
-
-cfg := { host: "127.0.0.1", port: 8765 }
-mset(cfg, "debug", true)
-~>> (mget(cfg, "host"), mhas(cfg, "debug"), mkeys(cfg), mvals(cfg))
-mdel(cfg, "debug")
-```
-
-### Higher-Order Builtins
-
-```qotro
-nums := [5, 2, 8, 1, 9, 4]
-evens := nums |> filter(q'(x) => x % 2 == 0)
-squared := map(evens, q'(x) => x * x)
-total := reduce(squared, 0, q'(acc, x) => acc + x)
-~>> (evens, squared, total)
-
-~>> any(nums, q'(x) => x > 8)    ;; true
-~>> all(nums, q'(x) => x > 0)    ;; true
-~>> find(nums, q'(x) => x > 6)   ;; 8
-~>> zip(["a", "b"], [1, 2])      ;; [("a", 1), ("b", 2)]
-sort(nums)
-each(nums, q'(x) => x)
-```
-
-### String Builtins
-
-| Function | Description |
-| :--- | :--- |
-| `slen(s)` | String length |
-| `contains(s, sub)` | Substring / element membership check |
-| `replace(s, old, new)` | Replace occurrences |
-| `split(s, delim)` | Split into array |
-| `join(arr, delim)` | Join array elements into string |
-| `substr(s, start, len)` | Extract substring |
-| `index_of(s, sub)` | First match index or `-1` |
-| `trim(s)` | Strip leading/trailing whitespace |
-| `lower(s)` / `upper(s)` | Case conversion |
-
----
-
-## 10. Forms (Structs) & Methods
-
-Define typed data shapes with `form`, and attach methods using `::`:
-
-```qotro
-form Vec2 {
-    x: float = 0.0,
-    y: float = 0.0
+;; 3. Iterating an array with skip and stop
+nums := [2, 5, 8, 11, 14]
+@ v <- nums {
+    ? v % 2 != 0 { skip }   ;; skip odd numbers
+    ? v > 10     { stop }   ;; stop once > 10
+    ~>> "Even <= 10: ${v}"
 }
 
-q'(self: Vec2 :: dx: float, dy: float) {
-    self.x += dx
-    self.y += dy
-} => Vec2::translate
-
-q'(self: Vec2) : float {
-    ^ sqrt(self.x * self.x + self.y * self.y)
-} => Vec2::length
-
-v := Vec2(3.0, 4.0)
-~>> v.length()         ;; 5.0
-v.translate(3.0, 4.0)
-~>> (v.x, v.y, v.length())
+;; 4. Iterating a map with (key, value)
+prices := { "apple": 3, "bread": 5 }
+@ (item, price) <- prices {
+    ~>> "${item}: $${price}"
+}
+```
+*Output:*
+```text
+Countdown: 3
+Countdown: 2
+Countdown: 1
+Sum 1..=5 = 15
+Even <= 10: 2
+Even <= 10: 8
+apple: $3
+bread: $5
 ```
 
----
+> [!TIP]
+> **Remember `..` vs `..=`:** `0..5` produces `0, 1, 2, 3, 4` (handy for 0-based array indices `0..len(arr)`). `1..=5` produces `1, 2, 3, 4, 5` (includes the right endpoint).
 
-## 11. Structured Error Handling (`guard` / `trap` / `fault`)
+<a id="collections"></a>
 
-Q'otro provides structured exception handling natively in **both the bytecode VM and the ARM64 JIT compiler**:
+## 07. Arrays, Tuples, Maps & String Builtins
 
+Q'otro includes dynamic **arrays**, lightweight **tuples**, and hash **maps** with a full set of built-in helper functions.
+
+### Arrays
+
+**arrays.qo**
+```qotro
+nums := [10, 20, 30]
+push(nums, 40)
+~>> "first=${nums[0]}, len=${len(nums)}, slice=${nums[1..3]}"
+
+;; Functional helpers: map, filter, reduce
+doubled := map(nums, q'(x) => x * 2)
+big     := filter(doubled, q'(x) => x >= 50)
+total   := reduce(big, 0, q'(acc, x) => acc + x)
+~>> "doubled=${doubled}, big=${big}, total=${total}"
+```
+*Output:*
+```text
+first=10, len=4, slice=[20, 30]
+doubled=[20, 40, 60, 80], big=[60, 80], total=140
+```
+
+### Maps (Dictionaries) & Strings
+
+**maps_strings.qo**
+```qotro
+user := { "name": "Maya", "role": "dev" }
+user["level"] = 5
+~>> "has role? ${mhas(user, "role")}, keys=${mkeys(user)}"
+
+;; Common string helpers
+text := "  Hello, Q'otro!  "
+clean := trim(text)
+parts := split(clean, ", ")
+~>> "upper=${upper(clean)}, parts=${parts}, joined=${join(parts, " - ")}"
+```
+*Output:*
+```text
+has role? true, keys=["name", "role", "level"]
+upper=HELLO, Q'OTRO!, parts=["Hello", "Q'otro!"], joined=Hello - Q'otro!
+```
+
+> [!WARNING]
+> **Watch out for `{ ... }`:** A standalone `{ ... }` expression is always a **map literal**, not a standalone code block. Use `{ ... }` as a block only after `q'(...)`, `?`, `?!`, `!`, `@`, `guard`, `trap`, or `form`.
+
+<a id="forms"></a>
+
+## 08. Structs (form) & Methods
+
+Use **`form`** to define your own structured data types (like `struct` in C/Rust or a `class` in Python). You can give fields types and default values.
+
+To attach a method to a `form`, write `self: FormName` before `::` in the parameter list, and name the function `FormName::method_name` at the end.
+
+**forms.qo**
+```qotro
+form Account {
+    owner: str = "Anonymous"
+    balance: float = 0.0
+}
+
+;; Attach methods using `self: Account :: ...` and `=> Account::name`
+q'(self: Account :: amount: float) {
+    self.balance += amount
+} => Account::deposit
+
+q'(self: Account :: amount: float) : bool {
+    ? amount > self.balance {
+        ^ false
+    }
+    self.balance -= amount
+    ^ true
+} => Account::withdraw
+
+q'(self: Account) : str {
+    ^ "${self.owner}: $${self.balance}"
+} => Account::summary
+
+acc := Account("Alex", 100.0)
+acc.deposit(50.0)
+ok := acc.withdraw(30.0)
+~>> "ok=${ok} -> ${acc.summary()}"
+```
+*Output:*
+```text
+ok=true -> Alex: $120
+```
+
+> [!TIP]
+> **When a method takes no extra arguments:** If a method only needs `self`, write `q'(self: Account) { ... } => Account::summary` without `::`.
+
+<a id="errors"></a>
+
+## 09. Error Handling (guard, trap, fault)
+
+Errors in Q'otro work like `try` / `catch` / `throw`, using three clear words:
+
+- `fault "reason"` — raise an error immediately.
+- `guard { ... }` — run code that might fail.
+- `trap e { ... }` — catch the error into variable `e` and recover cleanly.
+
+**errors.qo**
 ```qotro
 q'(a: float, b: float) : float {
-    | b == 0.0 => { fault "division by zero" }
-    | _        => ^ a / b
+    ? b == 0.0 {
+        fault "Division by zero"
+    }
+    ^ a / b
 } => safe_div
 
 guard {
     ~>> safe_div(10.0, 2.0)
-    ~>> safe_div(10.0, 0.0)
+    ~>> safe_div(10.0, 0.0)   ;; triggers fault
+    ~>> "This line is skipped"
 } trap err {
-    ~>> <tag: "TRAPPED", color: "red"> err
+    ~>> <tag: "ERR", color: "red"> "Caught: ${err}"
 }
+
+~>> "Program continues normally!"
+```
+*Output:*
+```text
+5
+[ERR] Caught: Division by zero
+Program continues normally!
 ```
 
-> [!IMPORTANT]
-> Purity violations inside `<pure>` functions also raise a catchable `fault`. And `<retry: N>` automatically intercepts faults up to `N` times before letting them escape to the outer `guard`/`trap`.
+> [!TIP]
+> **Works everywhere (VM and JIT):** `guard` / `trap` catches both your own `fault` errors and runtime errors (such as missing files, invalid JSON, or network timeouts) identically in both the VM and native ARM64/x86-64 JIT.
 
----
+<a id="attrs_pipes"></a>
 
-## 12. True Multithreading & Channels
+## 10. Function Attributes (<...>) & Pipelines (|>, <|, >>)
 
-Q'otro v1.2 spawns **real OS threads** running isolated VMs/ARM64 JITs that communicate safely over lock-free/mutex-guarded FIFO channels.
+You can attach declarative **attributes** right after `q'(...)` to add caching, purity checks, call tracing, retries, or private persistent state — without writing boilerplate code.
 
-| Builtin | Description |
+| Attribute | What it does |
 | :--- | :--- |
-| `go(fn, args...)` | Spawn a parallel OS thread running `fn(args...)`; returns task handle |
-| `await(task)` | Wait for the thread to finish and return its result value |
-| `chan()` | Create a thread-safe FIFO channel |
-| `send(ch, val)` | Push a value into the channel |
-| `recv(ch)` | Block until a value arrives (returns `nil` if closed & empty) |
-| `try_recv(ch)` | Non-blocking receive |
-| `close_chan(ch)` | Close the channel so waiting receivers unblock |
-| `spawn(cmd)` / `task_done(h)` / `task_wait(h)` | Asynchronous background shell command execution |
+| `<memo>` | Caches return values by arguments (makes recursion like Fibonacci instant) |
+| `<pure>` | Blocks I/O, files, network, `rand`, `sleep`, and outer mutations (throws `fault`) |
+| `<trace>` | Prints indented call & return logs automatically for debugging |
+| `<once>` | Runs the body only once and returns the cached result on every later call |
+| `<retry: N>` | Automatically retries on `fault` up to `N` times before failing |
+| `<state: x = 0>` | Attaches a persistent private variable (`x`) to the function across calls |
 
+**attributes.qo**
 ```qotro
-q'(ch, id: int, n: int) {
-    sum := 0
-    @ i <- 1..=n { sum += i }
-    send(ch, { worker: id, sum: sum })
-    ^ sum
-} => worker_sum
+;; <memo> caches results; <pure> guarantees no side effects
+q'(n: int) <memo, pure> {
+    | n <= 1 => ^ n
+    | _      => ^ fib(n - 1) + fib(n - 2)
+} => fib
 
-ch := chan()
-t1 := go(worker_sum, ch, 1, 1000)
-t2 := go(worker_sum, ch, 2, 2000)
+;; <state> keeps a private counter without global variables
+q'() <state: count = 0> {
+    count += 1
+    ^ count
+} => next_id
 
-r1 := await(t1)
-r2 := await(t2)
-m1 := recv(ch)
-m2 := recv(ch)
-close_chan(ch)
+;; <retry: 3> retries automatically if a fault happens
+q'() <retry: 3, state: tries = 0> {
+    tries += 1
+    ? tries < 3 { fault "temporary glitch" }
+    ^ "Succeeded on try #${tries}"
+} => fetch_reliable
 
-~>> (r1, r2, m1, m2)
+~>> "fib(35) = ${fib(35)}"
+~>> "ids: ${next_id()}, ${next_id()}, ${next_id()}"
+~>> fetch_reliable()
+```
+*Output:*
+```text
+fib(35) = 9227465
+ids: 1, 2, 3
+Succeeded on try #3
 ```
 
-> [!NOTE]
-> Each `go` worker executes in an isolated runtime state with its own GC heap, eliminating data races. Share data by returning values via `await` or passing messages via `chan()`.
+### Pipelines (|>, <|, >>)
 
----
+Instead of deeply nested calls like `format(inc(double(5)))`, use **`|>`** to pass a value left-to-right through a chain of functions, **`<|`** for right-to-left application, and **`>>`** to combine two functions into a new one:
 
-## 13. Modules (`link`) & Standard Library (`std/`)
+**pipelines.qo**
+```qotro
+q'(x) => x * 2 => double
+q'(x) => x + 1 => inc
 
-Load local files or built-in standard library modules with `link`:
+;; Forward pipeline: 5 -> double (10) -> inc (11)
+a := 5 |> double |> inc
 
+;; Compose two functions into a reusable pipeline
+double_then_inc := double >> inc
+b := double_then_inc(10)
+
+~>> "a=${a}, b=${b}"
+```
+*Output:*
+```text
+a=11, b=21
+```
+
+<a id="modules"></a>
+
+## 11. Modules (link), Standard Library & Package Manager
+
+Split large programs into multiple `.qo` files and connect them with **`link`**. Each file is loaded once, even if linked from several places.
+
+**app.qo**
 ```qotro
 link "std/math.qo"
 link "std/collections.qo"
 link "std/crypto.qo"
-link "std/test.qo"
+
+~>> "gcd(48, 18) = ${gcd(48, 18)}"
+~>> "unique = ${unique([1, 2, 2, 3, 1])}"
+~>> "base64 = ${base64_encode("Q'otro v1.2")}"
+```
+*Output:*
+```text
+gcd(48, 18) = 6
+unique = [1, 2, 3]
+base64 = USdvdHJvIHYxLjI=
 ```
 
-### Complete `std/` Reference
+### Standard Library Modules (`std/`)
 
-| Module | Exported Constants & Functions |
+| Module | Key Functions |
 | :--- | :--- |
-| `std/math.qo` | `PI`, `TAU`, `E`, `PHI`, `deg2rad`, `rad2deg`, `lerp`, `inv_lerp`, `remap`, `smoothstep`, `gcd`, `lcm`, `is_prime`, `factorial`, `sum`, `mean`, `median`, `vec2_dot`, `vec2_dist` |
-| `std/collections.qo` | `reverse`, `unique`, `flatten`, `chunk`, `take`, `drop`, `count_by`, `group_by`, `range_step`, `merge_maps`, `entries`, `from_entries` |
+| `std/math.qo` | `PI`, `TAU`, `lerp`, `remap`, `gcd`, `lcm`, `is_prime`, `factorial`, `sum`, `mean`, `median`, `vec2_dot`, `vec2_dist` |
+| `std/collections.qo` | `reverse`, `unique`, `flatten`, `chunk`, `take`, `drop`, `count_by`, `group_by`, `merge_maps`, `entries` |
 | `std/crypto.qo` | `fnv1a`, `djb2`, `hex_encode`, `hex_decode`, `base64_encode`, `base64_decode`, `xor_cipher` |
 | `std/test.qo` | `assert_eq`, `assert_true`, `assert_fault`, `test_summary` |
-| `std/regex.qo` | `regex_compile`, `Regex::test`, `Regex::find`, `Regex::find_all`, `regex_replace`, `regex_split`, `regex_full_match` |
-| `std/time.qo` | `now_unix`, `now_ms`, `now_ns`, `format_iso_utc`, `is_leap_year`, `days_in_month`, `format_duration`, `stopwatch_start` |
-| `std/ui.qo` | `ui_ctx`, `ui_begin`, `ui_end`, `ui_panel`, `ui_label`, `ui_button`, `ui_checkbox`, `ui_slider`, `ui_progress`, `ui_textbox` |
+| `std/regex.qo` | `regex_compile`, `Regex::test`, `Regex::find`, `Regex::find_all`, `regex_replace`, `regex_split` |
+| `std/time.qo` | `now_unix`, `now_ms`, `format_iso_utc`, `is_leap_year`, `days_in_month`, `format_duration`, `stopwatch_start` |
+| `std/ui.qo` | `ui_ctx`, `ui_begin`, `ui_end`, `ui_panel`, `ui_label`, `ui_button`, `ui_checkbox`, `ui_slider`, `ui_textbox` |
 
-```qotro
-link "std/crypto.qo"
-link "std/test.qo"
+### Built-in Package Manager (`qotro pkg`)
 
-encoded := base64_encode("Q'otro v1.2")
-assert_eq("b64 roundtrip", base64_decode(encoded), "Q'otro v1.2")
-assert_true("fnv1a non-zero", fnv1a("hello") != 0)
-assert_fault("trap check", q'() { fault "boom" })
-test_summary()
-```
+Manage external GitHub packages via `qotro.toml`. Installed packages live in `qotro_modules/` and resolve automatically with `link "pkg_name"`:
 
----
-
-## 14. Batteries Included: Files, JSON, HTTP, KV DB, Math, 2D GFX & GC
-
-| Category | Builtins |
-| :--- | :--- |
-| **Filesystem** | `read_file`, `write_file`, `append_file`, `file_exists`, `read_bytes`, `write_bytes`, `list_dir`, `mkdir`, `rm`, `is_dir` |
-| **JSON** | `json_parse`, `json_stringify`, `json_esc`, `json_get`, `json_num`, `json_float` |
-| **HTTP Client & Server** | `http_get`, `http_post`, `http_req`, `http_listen`, `http_accept`, `http_method`, `http_path`, `http_body`, `http_send`, `http_send_status` (pure-C sockets + **WinHTTP HTTPS** on Windows) |
-| **Persistent KV DB** | `kv_open`, `kv_set`, `kv_get`, `kv_has`, `kv_del`, `kv_keys` |
-| **Math (64-bit pure C)** | `abs`, `min`, `max`, `clamp`, `sqrt`, `sin`, `cos`, `tan`, `atan2`, `pow`, `exp`, `log`, `floor`, `ceil`, `round`, `mes`, `ames`, `rand` |
-| **Bitwise & Bytes** | `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `bit_shl`, `bit_shr`, `ord`, `chr`, `str_bytes`, `bytes_str` |
-| **2D Graphics** | `rgb`, `win_open`, `win_poll`, `win_clear`, `win_color`, `win_pixel`, `win_rect`, `win_circle`, `win_line`, `win_text`, `win_present`, `win_save`, `key_down`, `mouse_x`, `mouse_y`, `mouse_down`, `app_window` |
-| **Bytes & C FFI** | `bytes`, `bytes_len`, `bytes_push`, `bytes_slice`, `bytes_get/set_u16/u32/i64/f32_le/be`, `bytes_to_hex`, `bytes_ptr`, `ffi_open`, `ffi_sym`, `ffi_bind`, `ffi_call`, `ffi_close` |
-| **TCP/UDP, WebSocket & TLS** | `tcp_listen`, `tcp_accept`, `tcp_connect`, `tcp_send`, `tcp_recv`, `udp_bind`, `udp_send_to`, `udp_recv_from`, `ws_listen`, `ws_accept`, `ws_connect`, `ws_send`, `ws_recv`, `tls_available`, `tls_connect` |
-| **Subprocesses, Regex, Time & ZIP** | `proc_spawn`, `proc_write`, `proc_read_stdout`, `proc_read_stderr`, `proc_wait`, `proc_run`, `regex_match`, `regex_find`, `regex_replace`, `time_unix`, `time_utc`, `crc32`, `deflate_*`, `gzip_*`, `zip_*` |
-| **Audio, PNG/BMP, Input & Desktop** | `sfx_tone`, `sfx_play`, `audio_encode_wav`, `audio_write_wav`, `img_new`, `img_load_png`, `img_save_png`, `img_load_bmp`, `win_blit`, `win_clip`, `win_measure_text`, `frame_begin`, `delta_time`, `fps`, `key_pressed`, `key_char`, `mouse_wheel`, `clipboard_get/set`, `dialog_open_file/save_file` |
-| **System & GC** | `exec`, `args`, `env`, `time_ms`, `sleep`, `select`, `chan_len`, `chan_closed`, `gc_collect`, `gc_stats` |
-
-### Quick JSON + File + KV Example
-
-```qotro
-doc := json_parse("{\"name\":\"Q'otro\",\"tags\":[\"fast\",\"alien\"]}")
-~>> doc.name
-~>> json_stringify(doc)
-
-db := kv_open(".guide_demo.qkv")
-kv_set(db, "mode", "warp")
-~>> kv_get(db, "mode")
-~>> gc_stats()
-```
-
----
-
-## 15. Tooling & Production Deployment
-
-### Static Type Checker (`qotro check`)
-
-Catch type mismatches and syntax issues before running a single instruction:
-
+**Terminal**
 ```sh
-qotro check app.qo
-```
-
-### Built-in Language Server (`qotro lsp`)
-
-Q'otro ships a native JSON-RPC 2.0 LSP server with zero external dependencies. Point VS Code, Neovim, Helix, or Zed at `qotro lsp` for live diagnostics and language features. The VS Code syntax extension lives in [`editors/vscode/`](./editors/vscode/).
-
-### VM, Auto-JIT & Native ARM64 / x86-64 JIT
-
-```sh
-qotro bench.qo         # VM by default + automatic JIT promotion on hot functions
-qotro --jit bench.qo   # force eager native ARM64 / x86-64 JIT machine code
-qotro --vm bench.qo    # Computed Goto bytecode VM (portable everywhere)
-```
-
-### Built-in Profiler (`qotro profile`)
-
-Profile function call counts, self/total time, and JIT tier promotion:
-
-```sh
-qotro profile app.qo
-```
-
-### Package Manager (`qotro pkg`)
-
-Manage dependencies via `qotro.toml` and `qotro_modules/` (supports GitHub `user/repo[@ref]` and `path:./local`):
-
-```sh
-qotro pkg init my-app
-qotro pkg add qetryz-q/some-pkg
+qotro pkg init my_app
+qotro pkg add qetryz-q/qotro-sample
 qotro pkg install
 qotro pkg list
-qotro pkg remove some-pkg
 ```
 
-### Standalone Single-Binary Bundler (QVFS)
+<a id="threads"></a>
 
-Bundle your entry script, every `link`ed module (including `std/`), and arbitrary assets into **one portable executable**:
+## 12. Multithreading, Channels & select
 
-```sh
-qotro build app.qo -o my_app --asset config.json
-./my_app
-```
+Q'otro supports real OS threads (pthreads on Linux/Termux/macOS, Win32 threads on Windows). Each thread runs in an isolated VM and communicates safely through **FIFO channels** (`chan`, `send`, `recv`) — no manual mutexes needed.
 
----
-
-## 16. Three Complete End-to-End Mini-Projects
-
-### Project A — Parallel Prime Finder (`std/math.qo` + `go` + `chan`)
-
+**threads.qo**
 ```qotro
-link "std/math.qo"
+ch1 := chan()
+ch2 := chan()
 
-q'(ch, lo: int, hi: int) {
-    primes := []
-    @ n <- lo..=hi {
-        ? is_prime(n) { push(primes, n) }
-    }
-    send(ch, (lo, hi, len(primes)))
-    ^ len(primes)
-} => scan_range
+t1 := go(q'(c) {
+    sleep(30)
+    send(c, "from worker 1")
+}, ch1)
 
-t0 := time_ms()
-ch := chan()
-w1 := go(scan_range, ch, 2, 2500)
-w2 := go(scan_range, ch, 2501, 5000)
+t2 := go(q'(c) {
+    sleep(10)
+    send(c, "from worker 2")
+}, ch2)
 
-c1 := await(w1)
-c2 := await(w2)
-r1 := recv(ch)
-r2 := recv(ch)
-close_chan(ch)
+;; select waits for whichever channel delivers first (or timeout in ms)
+res := select([ch1, ch2], 500)
+~>> "First ready: index=${res["index"]}, value=${res["value"]}"
 
-elapsed := time_ms() - t0
-~>> <tag: "PRIMES", color: "green"> "Found ${c1 + c2} primes in ${elapsed} ms"
-~>> <tag: "CHUNKS", color: "cyan"> [r1, r2]
+await(t1)
+await(t2)
+~>> "Remaining from ch1: ${recv(ch1)}"
 ```
-
-### Project B — Task Manager (`form`, `<state>`, `??`, `guard`/`trap`, JSON)
-
-```qotro
-form Task {
-    id: int = 0,
-    title: str = "",
-    done: bool = false
-}
-
-q'() <state(seq = 0)> {
-    seq += 1
-    ^ seq
-} => next_id
-
-q'(self: Task) {
-    self.done = true
-} => Task::complete
-
-q'(self: Task) : str {
-    ^ ?? self.done {
-        | true  => "[x] #${self.id} ${self.title}"
-        | false => "[ ] #${self.id} ${self.title}"
-    }
-} => Task::format
-
-q'(title: str) : Task {
-    | len(trim(title)) == 0 => { fault "task title cannot be empty" }
-    | _                     => ^ Task(next_id(), trim(title), false)
-} => create_task
-
-tasks := []
-push(tasks, create_task("Design alien logo"))
-push(tasks, create_task("Write Q'otro guides"))
-tasks[0].complete()
-
-guard {
-    push(tasks, create_task("   "))
-} trap e {
-    ~>> <tag: "VALIDATION", color: "yellow"> e
-}
-
-@ t <- tasks {
-    ~>> t.format()
-}
-
-~>> <tag: "JSON", json: true> tasks
-```
-
-### Project C — Pure-Q'otro JSON Micro-API Server
-
-```qotro
-srv := http_listen(8080)
-? srv < 0 {
-    ~>> <tag: "ERR", color: "red"> "Cannot bind port 8080"
-} ! {
-    ~>> <tag: "API", color: "cyan"> "Listening on http://127.0.0.1:8080"
-    @ {
-        req := http_accept(srv)
-        ? req >= 0 {
-            path := http_path(req)
-            ?? path {
-                | "/" => {
-                    http_send(req, "application/json", json_stringify({
-                        service: "Q'otro API",
-                        version: "1.2.0",
-                        status: "ok"
-                    }))
-                }
-                | "/ping" => {
-                    http_send(req, "application/json", json_stringify({ pong: true, ts: time_ms() }))
-                }
-                | _ => {
-                    http_send_status(req, 404, "application/json", json_stringify({ error: "not found" }))
-                }
-            }
-        }
-    }
-}
+*Output:*
+```text
+First ready: index=1, value=from worker 2
+Remaining from ch1: from worker 1
 ```
 
 > [!TIP]
-> Test Project C with `curl http://127.0.0.1:8080/ping` — zero external frameworks, zero Python, pure Q'otro!
+> **Non-blocking receive:** Use `try_recv(ch)` when you want to check a channel without blocking (returns `nil` if empty), and `close_chan(ch)` to signal that no more items will be sent.
 
----
+<a id="bytes_ffi"></a>
 
-<div align="center">
+## 13. Binary Data (Bytes) & C FFI
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/logo-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="./assets/logo.png">
-  <img src="./assets/logo.png" width="64" alt="Q'otro Logo">
-</picture>
+**`Bytes`** is a mutable raw binary buffer for file formats, network packets, cryptography, and native C interop.
 
-<p>
-  <a href="./README.md"><img src="https://img.shields.io/badge/←_Back_to-README.md-3f3f46?style=for-the-badge&labelColor=18181b" alt="README"></a>
-  <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/RU_Читать_на_русском-GUIDE__RU.md-3f3f46?style=for-the-badge&labelColor=18181b" alt="Русский гайд"></a>
-  <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/WEB_Interactive_UI-Live_Web_Guide-f4f4f5?style=for-the-badge&labelColor=18181b" alt="Interactive Guide"></a>
-</p>
+**bytes_demo.qo**
+```qotro
+buf := bytes(8)
+bytes_set_u32_le(buf, 0, 0x12345678)
+bytes_set_u16_be(buf, 4, 0xABCD)
+buf[6] = 0xFF
 
-<sub><b>Q'otro v1.2.0</b> · Complete English Guide</sub>
+~>> "hex = ${bytes_to_hex(buf)}"
+~>> "u32_le = ${bytes_get_u32_le(buf, 0)}, u16_be = ${bytes_get_u16_be(buf, 4)}"
 
-</div>
+msg := bytes("Hello")
+~>> "len=${len(msg)}, text=${bytes_to_str(msg)}"
+```
+*Output:*
+```text
+hex = 78563412abcdff00
+u32_le = 305419896, u16_be = 43981
+len=5, text=Hello
+```
+
+### Calling C Libraries Directly (C FFI)
+
+Load any `.so`, `.dylib`, or `.dll` at runtime with `ffi_open` and bind C functions by signature (`i32`, `i64`, `f64`, `str`, `ptr`, `void`) — zero external dependencies required:
+
+**ffi_demo.qo**
+```qotro
+;; Load standard math library (libm.so.6 on Linux, libm.so on Termux, msvcrt.dll on Windows)
+lib := ffi_open("libm.so")
+c_sqrt := ffi_bind(lib, "sqrt", "f64", ["f64"])
+~>> "C sqrt(81.0) = ${c_sqrt(81.0)}"
+ffi_close(lib)
+```
+*Output:*
+```text
+C sqrt(81.0) = 9
+```
+
+<a id="storage_sys"></a>
+
+## 14. Files, JSON, KV Database, Regex, Time & ZIP
+
+Everything you need for everyday scripts and backend tools is built directly into the runtime.
+
+**files_json_kv.qo**
+```qotro
+;; 1. Files & JSON
+data := { "app": "qotro", "version": "1.2.0", "tags": ["c", "jit"] }
+write_file("config.json", json_stringify(data))
+loaded := json_parse(read_file("config.json"))
+~>> "Loaded app: ${loaded["app"]} v${loaded["version"]}"
+
+;; 2. Built-in persistent Key-Value database
+db := kv_open("notes.qkv")
+kv_set(db, "todo:1", "Finish Q'otro app")
+~>> "From KV: ${kv_get(db, "todo:1")}"
+```
+*Output:*
+```text
+Loaded app: qotro v1.2.0
+From KV: Finish Q'otro app
+```
+
+### Regex, Time & ZIP Archives
+
+**regex_time_zip.qo**
+```qotro
+link "std/regex.qo"
+link "std/time.qo"
+
+;; Regular expressions (linear-time NFA engine)
+rx := regex_compile("[a-z]+@[a-z]+\.[a-z]+")
+~>> "Found email: ${rx.find("Contact: dev@qotro.org now")}"
+
+;; Time & formatting
+~>> "UTC now: ${format_iso_utc(now_unix())}"
+
+;; Pure-C ZIP archive creation & extraction
+z := zip_create({ "hello.txt": "Inside ZIP!" })
+bytes_write_file("archive.zip", z)
+~>> "Extracted: ${bytes_to_str(zip_extract(z, "hello.txt"))}"
+```
+*Output:*
+```text
+Found email: dev@qotro.org
+UTC now: 2026-12-23T08:00:00Z
+Extracted: Inside ZIP!
+```
+
+<a id="net_proc"></a>
+
+## 15. Networking (HTTP, TCP/UDP, WebSockets) & Subprocesses
+
+Q'otro includes HTTP/HTTPS clients & servers, raw TCP/UDP sockets, RFC 6455 WebSockets, dynamic TLS, and full subprocess pipes.
+
+**http_server.qo**
+```qotro
+;; Minimal JSON API server on port 8080
+srv := http_listen("127.0.0.1", 8080)
+~>> "Listening on http://127.0.0.1:8080"
+@ true {
+    req := http_accept(srv)
+    ? http_path(req) == "/ping" {
+        http_send(req, "application/json", json_stringify({ "pong": true }))
+    } ! {
+        http_send_status(req, 404, "text/plain", "Not Found")
+    }
+}
+```
+
+### TCP Sockets, WebSockets & Subprocesses
+
+**net_and_proc.qo**
+```qotro
+;; Run an external command and capture stdout, stderr, and exit code
+res := proc_run("echo", ["Hello from subprocess"])
+~>> "exit=${res["code"]}, out=${trim(res["stdout"])}"
+
+;; WebSocket client example (connect -> send -> receive)
+;; ws := ws_connect("ws://127.0.0.1:9000/chat")
+;; ws_send(ws, "Hello!")
+;; ~>> ws_recv(ws)
+;; ws_close(ws)
+```
+*Output:*
+```text
+exit=0, out=Hello from subprocess
+```
+
+<a id="graphics_audio"></a>
+
+## 16. 2D Graphics, Audio/SFX, PNG/BMP & GUI (std/ui.qo)
+
+Build interactive 2D games and desktop tools with zero external frameworks. Q'otro includes a 2D window framebuffer, smooth `frame_begin`/`delta_time`/`fps` loop, keyboard/mouse state, pure-C PNG/BMP image loading, a sound effects synthesizer (`sfx_tone`), clipboard/file dialogs, and Immediate-Mode GUI widgets in `std/ui.qo`.
+
+**gui_demo.qo**
+```qotro
+link "std/ui.qo"
+
+win_open(640, 400, "Q'otro App")
+ui := ui_ctx()
+volume := 0.5
+muted := false
+
+@ win_poll() {
+    dt := frame_begin(60)
+    win_clear(rgb(24, 24, 28))
+    ui_begin(ui)
+
+    ui_panel(ui, 20, 20, 300, 220, "Audio Controls")
+    ui_label(ui, 36, 62, "FPS: ${int(fps())}  dt=${dt}")
+    volume = ui_slider(ui, 36, 95, 240, "Volume", volume, 0.0, 1.0)
+    muted  = ui_checkbox(ui, 36, 138, "Mute audio", muted)
+
+    ? ui_button(ui, 36, 175, 140, 34, "Test Beep") && !muted {
+        audio_play(sfx_tone("sine", 440.0, 150.0, volume), 44100, 1)
+    }
+
+    ui_end(ui)
+    win_present()
+}
+win_close()
+```
+
+<a id="tools_projects"></a>
+
+## 17. CLI Tools, JIT, Single-Binary Builds & 3 Complete Projects
+
+By default, `qotro app.qo` starts instantly on the bytecode VM and automatically compiles hot functions to native **ARM64** or **x86-64** machine code.
+
+| Command | Purpose |
+| :--- | :--- |
+| `qotro app.qo [args]` | Run with bytecode VM + automatic hot-code JIT |
+| `qotro --vm app.qo` | Force pure bytecode VM mode |
+| `qotro --jit app.qo` | Force eager native ARM64 / x86-64 JIT |
+| `qotro check app.qo` | Static type & syntax check without running |
+| `qotro profile app.qo` | Measure per-function call count, time, and JIT tier |
+| `qotro build app.qo -o app --asset data.txt` | Pack code, `std/` modules & assets into 1 executable |
+| `qotro lsp` | Built-in JSON-RPC 2.0 Language Server for editors |
+| `qotro update` | Self-update to the latest release |
+
+### Project 1: Persistent CLI Task Manager
+
+**tasks.qo**
+```qotro
+db := kv_open("tasks.qkv")
+
+q'(title: str) {
+    id := "task:${len(kv_keys(db)) + 1}"
+    kv_set(db, id, title)
+    ~>> <tag: "ADD", color: "green"> "${id} -> ${title}"
+} => add_task
+
+q'() {
+    @ k <- kv_keys(db) {
+        ~>> "- [${k}] ${kv_get(db, k)}"
+    }
+} => list_tasks
+
+add_task("Learn Q'otro syntax")
+add_task("Build first CLI tool")
+list_tasks()
+```
+*Output:*
+```text
+[ADD] task:1 -> Learn Q'otro syntax
+[ADD] task:2 -> Build first CLI tool
+- [task:1] Learn Q'otro syntax
+- [task:2] Build first CLI tool
+```
+
+### Project 2: Parallel Worker Pool with Channels
+
+**pool.qo**
+```qotro
+link "std/math.qo"
+
+results := chan()
+tasks := [10007, 10009, 10037, 10039]
+workers := []
+
+@ n <- tasks {
+    t := go(q'(ch, num) {
+        send(ch, (num, is_prime(num)))
+    }, results, n)
+    push(workers, t)
+}
+
+@ t <- workers { await(t) }
+
+@ _ <- 0..len(tasks) {
+    (num, prime) := recv(results)
+    ~>> "${num} -> prime=${prime}"
+}
+```
+*Output:*
+```text
+10007 -> prime=true
+10009 -> prime=true
+10037 -> prime=true
+10039 -> prime=true
+```
+
+### Project 3: Mini Expression Calculator with Error Handling
+
+**calc.qo**
+```qotro
+q'(op: str, a: float, b: float) : float {
+    ? op == "/" && b == 0.0 { fault "cannot divide by zero" }
+    res := ?? op {
+        | "+" => a + b
+        | "-" => a - b
+        | "*" => a * b
+        | "/" => a / b
+        | _   => nil
+    }
+    ? res == nil { fault "unknown operator: ${op}" }
+    ^ res
+} => calc
+
+guard {
+    ~>> "12 * 4 = ${calc("*", 12.0, 4.0)}"
+    ~>> "10 / 0 = ${calc("/", 10.0, 0.0)}"
+} trap err {
+    ~>> <tag: "CALC", color: "yellow"> "Error: ${err}"
+}
+```
+*Output:*
+```text
+12 * 4 = 48
+[CALC] Error: cannot divide by zero
+```

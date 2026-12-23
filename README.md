@@ -8,7 +8,7 @@
 
 # Q'otro
 
-**An transcendental, standalone programming language written in 100% pure C.**<br>
+**An unusual, general-purpose programming language written in 100% pure C.**<br>
 Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Goto VM + Native ARM64 & x86-64 JIT · True Multithreading · C FFI · WebSockets · Audio/PNG/GUI · Package Manager · Zero Python.
 
 <p>
@@ -106,7 +106,7 @@ qotro-studio                                    # launch Q'otro Studio IDE + /gu
 
 ## 6-Glyph Quick-Start Cheat Sheet
 
-Unlike Python, Q'otro reads like a geometric signal protocol from another star system:
+Q'otro replaces common keywords with 6 compact symbols — once you know them, any `.qo` file is easy to read:
 
 | Glyph / Feature | Q'otro v1.2 Syntax |
 | :--- | :--- |
@@ -170,8 +170,8 @@ Ready to master Q'otro from your very first signal to multithreaded servers? Pic
 
 | Guide | Language | Format | Description |
 | :--- | :--- | :--- | :--- |
-| **[`GUIDE_EN.md`](./GUIDE_EN.md)** | English | Markdown | Full 16-chapter programming manual with tables, tips, and 3 complete mini-projects |
-| **[`GUIDE_RU.md`](./GUIDE_RU.md)** | Русский | Markdown | Полное руководство из 16 глав с таблицами, советами и 3 готовыми мини-проектами |
+| **[`GUIDE_EN.md`](./GUIDE_EN.md)** | English | Markdown | Full 17-chapter beginner-friendly manual with tables, tips, and 3 complete mini-projects |
+| **[`GUIDE_RU.md`](./GUIDE_RU.md)** | Русский | Markdown | Подробное руководство с нуля (17 глав) с таблицами, советами и 3 готовыми мини-проектами |
 | **[Interactive Web Guide (Online)](https://qetryz-q.github.io/qotro/)** | EN / RU | Live Web UI | Searchable dark/light web guide with instant EN/RU switch, syntax highlighting & copy buttons (offline copy: [`docs/index.html`](./docs/index.html), local `qotro-studio` → `http://127.0.0.1:8765/guide`) |
 
 <p align="center">

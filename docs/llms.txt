@@ -1,6 +1,6 @@
 # Q'otro
 
-> Q'otro (v1.2.0) is an independent, alien-geometric standalone programming language written in 100% pure C with zero external libraries and zero Python dependencies.
+> Q'otro (v1.2.0) is an unusual, general-purpose standalone programming language written in 100% pure C with zero external libraries and zero Python dependencies.
 
 ## Key Characteristics
 
