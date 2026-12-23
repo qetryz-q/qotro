@@ -1,6 +1,6 @@
 # Q'otro
 
-> Q'otro (v1.2.0) is an unusual, general-purpose standalone programming language written in 100% pure C with zero external libraries and zero Python dependencies.
+> Q'otro (v1.3.0) is an unusual, general-purpose standalone programming language with zero external dependencies, native ARM64/x86-64 JIT, and a batteries-included standard library.
 
 ## Key Characteristics
 
@@ -31,7 +31,7 @@ await(t)
 
 ## Installation
 
-- **Termux / Linux / macOS**: `curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh`
+- **Linux / macOS**: `curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh`
 - **Windows**: Download `https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip` (standalone `qotro.exe`, no admin rights needed).
 
 ## Official Links
@@ -42,3 +42,13 @@ await(t)
 - Complete English Manual: https://github.com/qetryz-q/qotro/blob/main/GUIDE_EN.md
 - Полное руководство на русском языке: https://github.com/qetryz-q/qotro/blob/main/GUIDE_RU.md
 - Sitemap: https://qetryz-q.github.io/qotro/sitemap.xml
+
+## v1.3 Standard Ecosystem
+- Tensors & Math: `std/np.qo` + native `tensor_*` (matmul, solve, fft, softmax)
+- DataFrames: `std/df.qo` (CSV/JSON, filter, sort, group_by, agg, describe)
+- Plotting: `std/plot.qo` (SVG & PNG charts)
+- Neural Networks: `std/nn.qo` (MLP + Adam optimizer)
+- CLI & Utilities: `std/rich.qo`, `std/tqdm.qo`, `std/path.qo`, `std/uuid.qo`, `std/iter.qo`
+- Testing & Formatting: `std/faker.qo`, `std/mock.qo`, `qotro fmt`
+- Web, Scraping, Queues & Bots: `std/httpx.qo`, `std/scrape.qo`, `std/queue.qo`, `std/bot.qo`
+- Vision & QR: `std/img.qo`, `img_resize`, `img_edges`, `img_qr`

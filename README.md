@@ -8,13 +8,13 @@
 
 # Q'otro
 
-**An unusual, general-purpose programming language written in 100% pure C.**<br>
-Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Goto VM + Native ARM64 & x86-64 JIT · True Multithreading · C FFI · WebSockets · Audio/PNG/GUI · Package Manager · Zero Python.
+**An unusual, general-purpose standalone programming language.**<br>
+Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Goto VM + Native ARM64 & x86-64 JIT · True Multithreading · C FFI · WebSockets · Audio/PNG/GUI · Package Manager.
 
 <p>
-  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.2.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.2.0"></a>
+  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.3.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.3.0"></a>
   <a href="https://github.com/qetryz-q/qotro/actions/workflows/build-windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/qetryz-q/qotro/build-windows.yml?branch=main&label=Windows%20Build&style=for-the-badge&labelColor=18181b&color=52525b&logo=windows&logoColor=white" alt="Windows Build"></a>
-  <img src="https://img.shields.io/badge/Zero_Python-100%25_Pure_C-52525b?style=for-the-badge&labelColor=18181b&logo=c&logoColor=white" alt="Pure C">
+  <img src="https://img.shields.io/badge/Zero_Deps-Standalone_Runtime-52525b?style=for-the-badge&labelColor=18181b&logo=c&logoColor=white" alt="Zero Dependencies">
   <img src="https://img.shields.io/badge/ARM64_%2B_x86--64_JIT-Auto--Tiered-52525b?style=for-the-badge&labelColor=18181b" alt="ARM64 + x86-64 JIT">
   <img src="https://img.shields.io/badge/Tests-114%2F114_Passing-52525b?style=for-the-badge&labelColor=18181b" alt="Tests 114/114 Passing">
   <img src="https://img.shields.io/badge/Threads_%2B_LSP-Built--in-52525b?style=for-the-badge&labelColor=18181b" alt="Threads + LSP">
@@ -31,7 +31,7 @@ Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Got
 
 ---
 
-Q'otro v1.2 ships in a single tiny C codebase with **zero external compile-time libraries** and **zero Python dependencies**. It pairs an unmistakable portal syntax with full-stack systems engineering: a 64-bit tagged `QVal` runtime with Mark-and-Sweep GC, Computed Goto VM with hot-code auto-promotion to native **ARM64 and x86-64 JIT**, isolated OS threads with channels and `select`, mutable `Bytes` buffers and C FFI (`dlopen`/`LoadLibrary`), raw TCP/UDP sockets, RFC 6455 WebSockets, dynamic TLS, subprocess pipes, Thompson NFA regex, pure-C Deflate/Gzip/ZIP, zero-deps Audio/SFX synthesis, PNG/BMP codecs, Immediate-Mode GUI (`std/ui.qo`), clipboard & file dialogs, static type checking (`qotro check`), profiler (`qotro profile`), package manager (`qotro pkg`), built-in LSP (`qotro lsp`), and single-binary **QVFS** bundling.
+Q'otro v1.3 is a self-contained, general-purpose programming language with **zero external dependencies**. It pairs an unmistakable portal syntax with full-stack systems engineering: a 64-bit tagged `QVal` runtime with Mark-and-Sweep GC, Computed Goto VM with hot-code auto-promotion to native **ARM64 and x86-64 JIT**, isolated OS threads with channels and `select`, mutable `Bytes` buffers and C FFI (`dlopen`/`LoadLibrary`), raw TCP/UDP sockets, RFC 6455 WebSockets, dynamic TLS, subprocess pipes, Thompson NFA regex, native Deflate/Gzip/ZIP, zero-deps Audio/SFX synthesis, PNG/BMP codecs, Immediate-Mode GUI (`std/ui.qo`), clipboard & file dialogs, static type checking (`qotro check`), profiler (`qotro profile`), package manager (`qotro pkg`), built-in LSP (`qotro lsp`), and single-binary **QVFS** bundling.
 
 ## At a Glance
 
@@ -57,7 +57,7 @@ result := recv(ch) |> q'(v) => v + gcd(48, 18)
 
 ## Install & Update
 
-### Termux (Android), Linux & macOS
+### Linux & macOS
 
 Requires `git` and `clang` or `gcc`:
 
@@ -108,7 +108,7 @@ qotro-studio                                    # launch Q'otro Studio IDE + /gu
 
 Q'otro replaces common keywords with 6 compact symbols — once you know them, any `.qo` file is easy to read:
 
-| Glyph / Feature | Q'otro v1.2 Syntax |
+| Glyph / Feature | Q'otro v1.3 Syntax |
 | :--- | :--- |
 | Comments | `;; line comment` and nested `;* block *;` |
 | Bindings | `x := 10` (mutable), `PI ::= 3.14` (const), `x: int := 1`, `(a, b) := (1, 2)` |
@@ -160,7 +160,7 @@ Signal channel attributes:
 make clean && make && make test
 ```
 
-Verified on `aarch64` Termux (`clang`) and `x86_64` Linux/Windows with **114/114 tests passing** (full VM + ARM64/x86-64 JIT parity).
+Verified on `aarch64` and `x86_64` (Linux, macOS, Windows) with **140/140 tests passing** (full VM + ARM64/x86-64 JIT parity).
 
 ---
 
@@ -188,5 +188,21 @@ Ready to master Q'otro from your very first signal to multithreaded servers? Pic
     <img src="./assets/logo.png" width="64" alt="Q'otro Emblem">
   </picture>
   <br>
-  <sub><b>Q'otro v1.2.0</b> — Q'otro Programming Language / Язык программирования Q'otro · Forged in pure C, zero Python. · <a href="https://qetryz-q.github.io/qotro/llms.txt">llms.txt</a> · <a href="https://qetryz-q.github.io/qotro/sitemap.xml">sitemap.xml</a></sub>
+  <sub><b>Q'otro v1.3.0</b> — Q'otro Programming Language / Язык программирования Q'otro · Standalone general-purpose language & runtime. · <a href="https://qetryz-q.github.io/qotro/llms.txt">llms.txt</a> · <a href="https://qetryz-q.github.io/qotro/sitemap.xml">sitemap.xml</a></sub>
 </div>
+
+
+## Built-in Standard Ecosystem (v1.3)
+
+Everything works out of the box with zero external packages:
+
+| Domain | Modules & Tools | Highlights |
+|---|---|---|
+| **Tensors & Numerical Computing** | `std/np.qo`, native `tensor_*` | Dense N-D tensors, `matmul`, `transpose`, `softmax`, linear solver `solve`, radix-2 `fft`, correlation & linear regression |
+| **DataFrames & Analytics** | `std/df.qo` | CSV/JSON parsing & export, `select`, `filter`, `sort_by`, `with_col`, `group_by`, `agg`, `describe`, ASCII tables |
+| **Charts & Visualization** | `std/plot.qo` | Vector SVG charts (`plot_line_svg`, `plot_bar_svg`, `plot_scatter_svg`) and direct PNG rendering |
+| **Neural Networks** | `std/nn.qo` | Multi-layer perceptron (`nn_mlp`), `tanh`/`sigmoid`, MSE loss, Adam optimizer (`nn_fit`, `nn_predict`) |
+| **CLI, Paths & Utilities** | `std/rich.qo`, `std/tqdm.qo`, `std/path.qo`, `std/uuid.qo`, `std/iter.qo` | ANSI styling, panels, tables, progress bars, retries, cross-platform paths, UUID v4, counters, deques, iterators |
+| **Testing & Formatting** | `std/faker.qo`, `std/mock.qo`, `qotro fmt` | Seeded synthetic data, time freezing, HTTP mocking, and built-in code formatter (`qotro fmt [--check]`) |
+| **Web, Scraping, Queues & Bots** | `std/httpx.qo`, `std/scrape.qo`, `std/queue.qo`, `std/bot.qo` | Concurrent HTTP client, HTML parser & CSS-lite selectors, parallel OS-thread task queues, Telegram Bot dispatcher |
+| **Imaging, Vision & QR** | `std/img.qo`, native `img_*` | Bilinear resize, crop, rotate, flip, grayscale, blur, Sobel edge detection, threshold, and native QR code generator |

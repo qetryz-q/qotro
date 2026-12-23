@@ -1,0 +1,290 @@
+;; std/df.qo — Pandas / Polars-style DataFrame library in pure Q'otro
+
+form DataFrame {
+    cols,
+    rows
+}
+
+q'(cols, rows) => DataFrame(cols, rows) => df_new
+
+q'(col_map) {
+    cols := mkeys(col_map)
+    ? len(cols) == 0 { ^ DataFrame([], []) }
+    nrows := len(col_map[cols[0]])
+    rows := []
+    @ r <- 0..nrows {
+        row := {}
+        @ c <- cols {
+            row[c] = col_map[c][r]
+        }
+        push(rows, row)
+    }
+    ^ DataFrame(cols, rows)
+} => df_from_cols
+
+q'(s) {
+    t := trim(s)
+    ? slen(t) == 0 { ^ "" }
+    ? t == "true" { ^ true }
+    ? t == "false" { ^ false }
+    is_num := true
+    has_dot := false
+    @ i <- 0..slen(t) {
+        ch := substr(t, i, 1)
+        ? i == 0 && (ch == "-" || ch == "+") { skip }
+        ? ch == "." && !has_dot { has_dot = true; skip }
+        ? ch < "0" || ch > "9" { is_num = false; stop }
+    }
+    ? is_num && !(slen(t) == 1 && (t == "-" || t == "+" || t == ".")) {
+        ? has_dot { ^ float(t) }
+        ^ int(t)
+    }
+    ^ t
+} => _df_parse_cell
+
+q'(line, delim = ",") {
+    out := []
+    cur := ""
+    in_q := false
+    i := 0
+    n := slen(line)
+    @ i < n {
+        ch := substr(line, i, 1)
+        ? ch == "\"" {
+            ? in_q && i + 1 < n && substr(line, i + 1, 1) == "\"" {
+                cur = cur + "\""
+                i += 2
+                skip
+            }
+            in_q = !in_q
+            i += 1
+            skip
+        }
+        ? !in_q && ch == delim {
+            push(out, cur)
+            cur = ""
+            i += 1
+            skip
+        }
+        cur = cur + ch
+        i += 1
+    }
+    push(out, cur)
+    ^ out
+} => _df_split_csv_line
+
+q'(text, delim = ",") {
+    raw_lines := split(replace(text, "\r\n", "\n"), "\n")
+    lines := []
+    @ ln <- raw_lines {
+        ? slen(trim(ln)) > 0 { push(lines, ln) }
+    }
+    ? len(lines) == 0 { ^ DataFrame([], []) }
+    cols := map(_df_split_csv_line(lines[0], delim), q'(c) => trim(c))
+    rows := []
+    @ i <- 1..len(lines) {
+        parts := _df_split_csv_line(lines[i], delim)
+        row := {}
+        @ j <- 0..len(cols) {
+            val := nil
+            ? j < len(parts) { val = _df_parse_cell(parts[j]) }
+            row[cols[j]] = val
+        }
+        push(rows, row)
+    }
+    ^ DataFrame(cols, rows)
+} => df_parse_csv
+
+q'(path, delim = ",") => df_parse_csv(read_file(path), delim) => df_read_csv
+
+q'(df, delim = ",") {
+    lines := [join(df.cols, delim)]
+    @ row <- df.rows {
+        cells := []
+        @ c <- df.cols {
+            v := str(row[c])
+            ? contains(v, delim) || contains(v, "\"") {
+                v = "\"" + replace(v, "\"", "\"\"") + "\""
+            }
+            push(cells, v)
+        }
+        push(lines, join(cells, delim))
+    }
+    ^ join(lines, "\n")
+} => df_to_csv
+
+q'(df, path, delim = ",") => write_file(path, df_to_csv(df, delim)) => df_write_csv
+
+q'(path) {
+    arr := json_parse(read_file(path))
+    ? len(arr) == 0 { ^ DataFrame([], []) }
+    cols := mkeys(arr[0])
+    ^ DataFrame(cols, arr)
+} => df_read_json
+
+q'(df) => (len(df.rows), len(df.cols)) => df_shape
+
+q'(df, col) {
+    out := []
+    @ r <- df.rows { push(out, r[col]) }
+    ^ out
+} => df_col
+
+q'(df, n = 5) {
+    end := len(df.rows)
+    ? n < end { end = n }
+    ^ DataFrame(df.cols, slice(df.rows, 0, end))
+} => df_head
+
+q'(df, n = 5) {
+    start := 0
+    ? len(df.rows) > n { start = len(df.rows) - n }
+    ^ DataFrame(df.cols, slice(df.rows, start, len(df.rows)))
+} => df_tail
+
+q'(df, cols) {
+    rows := []
+    @ r <- df.rows {
+        nr := {}
+        @ c <- cols { nr[c] = r[c] }
+        push(rows, nr)
+    }
+    ^ DataFrame(cols, rows)
+} => df_select
+
+q'(df, pred) {
+    rows := filter(df.rows, pred)
+    ^ DataFrame(df.cols, rows)
+} => df_filter
+
+q'(df, col, asc = true) {
+    sorted := sort(df.rows, q'(a, b) {
+        va := a[col]
+        vb := b[col]
+        ? va == vb { ^ 0 }
+        ? asc {
+            ? va < vb { ^ -1 }
+            ^ 1
+        }
+        ? va > vb { ^ -1 }
+        ^ 1
+    })
+    ^ DataFrame(df.cols, sorted)
+} => df_sort_by
+
+q'(df, name, fn) {
+    cols := []
+    has_col := false
+    @ c <- df.cols {
+        push(cols, c)
+        ? c == name { has_col = true }
+    }
+    ? !has_col { push(cols, name) }
+    rows := []
+    @ r <- df.rows {
+        nr := {}
+        @ c <- df.cols { nr[c] = r[c] }
+        nr[name] = fn(r)
+        push(rows, nr)
+    }
+    ^ DataFrame(cols, rows)
+} => df_with_col
+
+q'(df, col) {
+    groups := {}
+    @ r <- df.rows {
+        k := str(r[col])
+        ? !mhas(groups, k) { groups[k] = [] }
+        push(groups[k], r)
+    }
+    ^ groups
+} => df_group_by
+
+q'(df, group_col, val_col, op = "sum") {
+    groups := df_group_by(df, group_col)
+    gkeys := mkeys(groups)
+    rows := []
+    @ gk <- gkeys {
+        items := groups[gk]
+        vals := map(items, q'(r) => float(r[val_col]))
+        res := 0.0
+        ? op == "count" {
+            res = float(len(vals))
+        } ?! op == "sum" {
+            res = reduce(vals, 0.0, q'(a, b) => a + b)
+        } ?! op == "mean" {
+            res = reduce(vals, 0.0, q'(a, b) => a + b) / float(len(vals))
+        } ?! op == "min" {
+            res = reduce(vals, vals[0], q'(a, b) { ? b < a { ^ b }; ^ a })
+        } ?! op == "max" {
+            res = reduce(vals, vals[0], q'(a, b) { ? b > a { ^ b }; ^ a })
+        }
+        nr := {}
+        nr[group_col] = gk
+        nr[op + "_" + val_col] = res
+        push(rows, nr)
+    }
+    ^ DataFrame([group_col, op + "_" + val_col], rows)
+} => df_agg
+
+q'(df) {
+    out := {}
+    @ c <- df.cols {
+        nums := []
+        @ r <- df.rows {
+            v := r[c]
+            ? typeof(v) == "int" || typeof(v) == "float" {
+                push(nums, float(v))
+            }
+        }
+        ? len(nums) > 0 {
+            t := tensor(nums)
+            out[c] = {
+                "count": len(nums),
+                "mean": tensor_mean(t),
+                "std": tensor_std(t),
+                "min": tensor_min(t),
+                "max": tensor_max(t)
+            }
+        }
+    }
+    ^ out
+} => df_describe
+
+q'(s, w) {
+    out := s
+    @ slen(out) < w { out = out + " " }
+    ^ out
+} => _df_pad
+
+q'(df, max_rows = 20) {
+    widths := {}
+    @ c <- df.cols { widths[c] = slen(c) }
+    n := max_rows
+    ? len(df.rows) < n { n = len(df.rows) }
+    @ i <- 0..n {
+        @ c <- df.cols {
+            l := slen(str(df.rows[i][c]))
+            ? l > widths[c] { widths[c] = l }
+        }
+    }
+    sep_parts := []
+    hdr_parts := []
+    @ c <- df.cols {
+        dash := ""
+        @ _ <- 0..(widths[c] + 2) { dash = dash + "-" }
+        push(sep_parts, dash)
+        push(hdr_parts, " " + _df_pad(c, widths[c]) + " ")
+    }
+    sep := "+" + join(sep_parts, "+") + "+"
+    lines := [sep, "|" + join(hdr_parts, "|") + "|", sep]
+    @ i <- 0..n {
+        row_parts := []
+        @ c <- df.cols {
+            push(row_parts, " " + _df_pad(str(df.rows[i][c]), widths[c]) + " ")
+        }
+        push(lines, "|" + join(row_parts, "|") + "|")
+    }
+    push(lines, sep)
+    ^ join(lines, "\n")
+} => df_format

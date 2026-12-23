@@ -327,6 +327,17 @@ static QObj *q_clone_obj(QCloneMap *cm, QObj *src) {
             q_clone_put(cm, src, ns);
             return (QObj *)ns;
         }
+        case QOBJ_TENSOR: {
+            QObjTensor *st = (QObjTensor *)src;
+            QObjTensor *nt = (QObjTensor *)q_gc_alloc(dvm, sizeof(QObjTensor), QOBJ_TENSOR);
+            nt->ndim = st->ndim;
+            nt->size = st->size;
+            for (int i = 0; i < 8; i++) nt->shape[i] = st->shape[i];
+            nt->data = (double *)malloc((size_t)(st->size > 0 ? st->size : 1) * sizeof(double));
+            if (!nt->data) { perror("malloc"); exit(1); }
+            memcpy(nt->data, st->data, (size_t)(st->size > 0 ? st->size : 1) * sizeof(double));
+            return (QObj *)nt;
+        }
         case QOBJ_BYTES: {
             QObjBytes *b = (QObjBytes *)src;
             QObjBytes *nb = q_bytes_from_data(dvm, b->data, b->len);

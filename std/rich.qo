@@ -1,0 +1,129 @@
+;; std/rich.qo — Rich terminal formatting (ANSI colors, panels, tables) & icecream debugging
+
+_ESC := chr(27)
+q'(code) => _ESC + "[" + code + "m" => _ansi
+
+q'(text, code) => _ansi(code) + str(text) + _ansi("0") => _wrap
+
+q'(text) => _wrap(text, "1") => rich_bold
+q'(text) => _wrap(text, "2") => rich_dim
+q'(text) => _wrap(text, "31") => rich_red
+q'(text) => _wrap(text, "32") => rich_green
+q'(text) => _wrap(text, "33") => rich_yellow
+q'(text) => _wrap(text, "34") => rich_blue
+q'(text) => _wrap(text, "35") => rich_magenta
+q'(text) => _wrap(text, "36") => rich_cyan
+
+q'(text, color = "cyan", bold = false) {
+    code := "37"
+    ? color == "red" { code = "31" }
+    ?! color == "green" { code = "32" }
+    ?! color == "yellow" { code = "33" }
+    ?! color == "blue" { code = "34" }
+    ?! color == "magenta" { code = "35" }
+    ?! color == "cyan" { code = "36" }
+    ? bold { code = "1;" + code }
+    ^ _wrap(text, code)
+} => rich_style
+
+;; Strip ANSI escape sequences for accurate width calculation
+q'(s) {
+    out := ""
+    i := 0
+    n := slen(s)
+    @ i < n {
+        ch := substr(s, i, 1)
+        ? ch == _ESC {
+            i += 1
+            @ i < n && substr(s, i, 1) != "m" { i += 1 }
+            i += 1
+            skip
+        }
+        out = out + ch
+        i += 1
+    }
+    ^ out
+} => rich_strip
+
+q'(ch, n) {
+    out := ""
+    @ _ <- 0..n { out = out + ch }
+    ^ out
+} => _rich_rep
+
+q'(s, w) {
+    vis := slen(rich_strip(s))
+    ? vis >= w { ^ s }
+    ^ s + _rich_rep(" ", w - vis)
+} => _rich_pad
+
+;; Horizontal rule with centered title
+q'(title = "", width = 50) {
+    ? slen(title) == 0 { ^ _rich_rep("-", width) }
+    lbl := " " + title + " "
+    rem := width - slen(lbl)
+    ? rem < 2 { ^ lbl }
+    left := rem / 2
+    right := rem - left
+    ^ _rich_rep("-", left) + lbl + _rich_rep("-", right)
+} => rich_rule
+
+;; Boxed panel around text
+q'(title, body, width = 50) {
+    lines := split(str(body), "\n")
+    inner := width - 4
+    @ ln <- lines {
+        l := slen(rich_strip(ln))
+        ? l > inner { inner = l }
+    }
+    ? slen(title) + 2 > inner { inner = slen(title) + 2 }
+    top := "+- " + title + " " + _rich_rep("-", inner - slen(title) - 1) + "+"
+    ? slen(title) == 0 { top = "+" + _rich_rep("-", inner + 2) + "+" }
+    bot := "+" + _rich_rep("-", inner + 2) + "+"
+    out := [top]
+    @ ln <- lines {
+        push(out, "| " + _rich_pad(ln, inner) + " |")
+    }
+    push(out, bot)
+    ^ join(out, "\n")
+} => rich_panel
+
+;; Formatted table from headers array and rows (array of arrays)
+q'(headers, rows) {
+    ncols := len(headers)
+    widths := []
+    @ j <- 0..ncols { push(widths, slen(rich_strip(str(headers[j])))) }
+    @ r <- rows {
+        @ j <- 0..ncols {
+            ? j < len(r) {
+                l := slen(rich_strip(str(r[j])))
+                ? l > widths[j] { widths[j] = l }
+            }
+        }
+    }
+    sep_parts := []
+    hdr_parts := []
+    @ j <- 0..ncols {
+        push(sep_parts, _rich_rep("-", widths[j] + 2))
+        push(hdr_parts, " " + _rich_pad(str(headers[j]), widths[j]) + " ")
+    }
+    sep := "+" + join(sep_parts, "+") + "+"
+    out := [sep, "|" + join(hdr_parts, "|") + "|", sep]
+    @ r <- rows {
+        cells := []
+        @ j <- 0..ncols {
+            v := ""
+            ? j < len(r) { v = str(r[j]) }
+            push(cells, " " + _rich_pad(v, widths[j]) + " ")
+        }
+        push(out, "|" + join(cells, "|") + "|")
+    }
+    push(out, sep)
+    ^ join(out, "\n")
+} => rich_table
+
+;; Icecream-style quick debugger: prints label = value and returns value transparently
+q'(label, val) {
+    ~>> "ic| " + str(label) + ": " + str(val)
+    ^ val
+} => ic

@@ -498,6 +498,7 @@ static void q_gc_mark_obj(QObj *o) {
         case QOBJ_CHAN:
         case QOBJ_THREAD:
         case QOBJ_BYTES:
+        case QOBJ_TENSOR:
             break;
         case QOBJ_FFI_LIB: {
             QObjFfiLib *lib = (QObjFfiLib *)o;
@@ -616,6 +617,12 @@ static size_t q_gc_free_obj(QObj *o) {
         case QOBJ_FFI_FN:
             freed = sizeof(QObjFfiFn);
             break;
+        case QOBJ_TENSOR: {
+            QObjTensor *t = (QObjTensor *)o;
+            freed = sizeof(QObjTensor) + (size_t)(t->size > 0 ? t->size : 1) * sizeof(double);
+            free(t->data);
+            break;
+        }
     }
     free(o);
     return freed;
@@ -680,6 +687,7 @@ static int q_val_truthy(QVal v) {
             if (v.as.o->type == QOBJ_TUPLE) return ((QObjTuple *)v.as.o)->len > 0;
             if (v.as.o->type == QOBJ_MAP) return ((QObjMap *)v.as.o)->len > 0;
             if (v.as.o->type == QOBJ_BYTES) return ((QObjBytes *)v.as.o)->len > 0;
+            if (v.as.o->type == QOBJ_TENSOR) return ((QObjTensor *)v.as.o)->size > 0;
             return 1;
         }
     }
@@ -760,6 +768,7 @@ static const char *q_val_typeof(QVal v) {
                 case QOBJ_THREAD:       return "thread";
                 case QOBJ_BYTES:        return "bytes";
                 case QOBJ_FFI_LIB:      return "ffi_lib";
+                case QOBJ_TENSOR:       return "tensor";
                 default:                return "obj";
             }
     }
@@ -924,6 +933,16 @@ static void qsb_fmt_val(QSB *sb, QVal v, int quote_nested, int depth) {
                     QObjBytes *b = (QObjBytes *)o;
                     int n = snprintf(tmp, sizeof(tmp), "<bytes len=%" PRId64 ">", b->len);
                     qsb_add(sb, tmp, (size_t)n);
+                    break;
+                }
+                case QOBJ_TENSOR: {
+                    QObjTensor *t = (QObjTensor *)o;
+                    qsb_adds(sb, "<tensor shape=[");
+                    for (int i = 0; i < t->ndim; i++) {
+                        int n = snprintf(tmp, sizeof(tmp), "%s%" PRId64, i ? "," : "", t->shape[i]);
+                        qsb_add(sb, tmp, (size_t)n);
+                    }
+                    qsb_adds(sb, "]>");
                     break;
                 }
                 case QOBJ_FFI_LIB: {

@@ -1,0 +1,43 @@
+;; std/img.qo — High-level Image Processing, Vision Pipelines & QR Code Helpers
+
+q'(img) => (img["w"], img["h"]) => img_size
+
+;; Fit image proportionally inside max_w x max_h bounding box
+q'(img, max_w, max_h) {
+    w := img["w"]
+    h := img["h"]
+    ? w <= max_w && h <= max_h { ^ img }
+    rw := float(max_w) / float(w)
+    rh := float(max_h) / float(h)
+    ratio := rw
+    ? rh < ratio { ratio = rh }
+    nw := int(round(float(w) * ratio))
+    nh := int(round(float(h) * ratio))
+    ? nw < 1 { nw = 1 }
+    ? nh < 1 { nh = 1 }
+    ^ img_resize(img, nw, nh)
+} => img_thumbnail
+
+;; Generate a QR code and save directly to a PNG file
+q'(text, path, scale = 6) {
+    qr := img_qr(text, scale)
+    ^ img_save_png(path, qr)
+} => img_qr_save
+
+;; Render a compact ASCII preview of an image (useful in CLI & tests)
+q'(img, cols = 32, rows = 16) {
+    small := img_grayscale(img_resize(img, cols, rows))
+    pix := small["pixels"]
+    ramp := " .:-=+*#%@"
+    lines := []
+    @ y <- 0..rows {
+        ln := ""
+        @ x <- 0..cols {
+            v := pix[(y * cols + x) * 4]
+            idx := (v * 9) / 255
+            ln = ln + substr(ramp, idx, 1)
+        }
+        push(lines, ln)
+    }
+    ^ join(lines, "\n")
+} => img_ascii

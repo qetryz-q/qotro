@@ -1270,6 +1270,7 @@ static QVal qbi_len(QVM *vm, int argc, QVal *args) {
     if (o->type == QOBJ_STR) return Q_INT(((QObjStr *)o)->len);
     if (o->type == QOBJ_MAP) return Q_INT(((QObjMap *)o)->len);
     if (o->type == QOBJ_BYTES) return Q_INT(((QObjBytes *)o)->len);
+    if (o->type == QOBJ_TENSOR) return Q_INT(((QObjTensor *)o)->shape[0]);
     if (o->type == QOBJ_RANGE) {
         QObjRange *r = (QObjRange *)o;
         int64_t d = r->end - r->start + (r->inclusive ? 1 : 0);

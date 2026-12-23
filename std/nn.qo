@@ -1,0 +1,134 @@
+;; std/nn.qo — Mini-PyTorch Neural Network & MLP Training on top of C Tensors
+
+form Linear {
+    w,
+    b,
+    mw,
+    vw,
+    mb,
+    vb
+}
+
+q'(in_dim, out_dim) {
+    scale := sqrt(2.0 / float(in_dim + out_dim))
+    w := tensor_mul(tensor_randn([in_dim, out_dim]), scale)
+    b := tensor_zeros([out_dim])
+    mw := tensor_zeros([in_dim, out_dim])
+    vw := tensor_zeros([in_dim, out_dim])
+    mb := tensor_zeros([out_dim])
+    vb := tensor_zeros([out_dim])
+    ^ Linear(w, b, mw, vw, mb, vb)
+} => nn_linear
+
+form MLP {
+    layers,
+    t: int
+}
+
+;; Create a multi-layer perceptron from layer sizes, e.g. nn_mlp([2, 8, 1])
+q'(sizes) {
+    layers := []
+    @ i <- 0..(len(sizes) - 1) {
+        push(layers, nn_linear(sizes[i], sizes[i + 1]))
+    }
+    ^ MLP(layers, 0)
+} => nn_mlp
+
+;; Forward pass: tanh on hidden layers, sigmoid on output layer
+q'(model, X) {
+    a := X
+    n := len(model.layers)
+    @ i <- 0..n {
+        ly := model.layers[i]
+        z := tensor_add(tensor_matmul(a, ly.w), ly.b)
+        ? i < n - 1 {
+            a = tensor_tanh(z)
+        } ! {
+            a = tensor_sigmoid(z)
+        }
+    }
+    ^ a
+} => nn_forward
+
+;; Mean squared error loss
+q'(pred, target) {
+    diff := tensor_sub(pred, target)
+    ^ tensor_mean(tensor_mul(diff, diff))
+} => nn_mse_loss
+
+;; One Adam optimization step on MSE loss
+q'(model, X, Y, lr = 0.05) {
+    n := len(model.layers)
+    acts := [X]
+    a := X
+    @ i <- 0..n {
+        ly := model.layers[i]
+        z := tensor_add(tensor_matmul(a, ly.w), ly.b)
+        ? i < n - 1 {
+            a = tensor_tanh(z)
+        } ! {
+            a = tensor_sigmoid(z)
+        }
+        push(acts, a)
+    }
+    pred := acts[n]
+    diff := tensor_sub(pred, Y)
+    loss := tensor_mean(tensor_mul(diff, diff))
+    batch := float(tensor_shape(X)[0])
+
+    ;; Output gradient: dL/dz = (2 / batch) * (pred - Y) * pred * (1 - pred)
+    one_minus_p := tensor_add(tensor_neg(pred), 1.0)
+    delta := tensor_mul(tensor_mul(diff, 2.0 / batch), tensor_mul(pred, one_minus_p))
+
+    model.t += 1
+    b1 := 0.9
+    b2 := 0.999
+    eps := 1e-8
+    bc1 := 1.0 - pow(b1, float(model.t))
+    bc2 := 1.0 - pow(b2, float(model.t))
+
+    i := n - 1
+    @ i >= 0 {
+        ly := model.layers[i]
+        prev_a := acts[i]
+        gw := tensor_matmul(tensor_transpose(prev_a), delta)
+        gb := tensor_sum_axis0(delta)
+
+        ? i > 0 {
+            da := tensor_matmul(delta, tensor_transpose(ly.w))
+            ;; tanh derivative: 1 - a^2
+            dtanh := tensor_add(tensor_neg(tensor_mul(prev_a, prev_a)), 1.0)
+            delta = tensor_mul(da, dtanh)
+        }
+
+        ;; Adam update for weights
+        ly.mw = tensor_add(tensor_mul(ly.mw, b1), tensor_mul(gw, 1.0 - b1))
+        ly.vw = tensor_add(tensor_mul(ly.vw, b2), tensor_mul(tensor_mul(gw, gw), 1.0 - b2))
+        mw_hat := tensor_div(ly.mw, bc1)
+        vw_hat := tensor_div(ly.vw, bc2)
+        step_w := tensor_mul(tensor_div(mw_hat, tensor_add(tensor_sqrt(vw_hat), eps)), lr)
+        ly.w = tensor_sub(ly.w, step_w)
+
+        ;; Adam update for bias
+        ly.mb = tensor_add(tensor_mul(ly.mb, b1), tensor_mul(gb, 1.0 - b1))
+        ly.vb = tensor_add(tensor_mul(ly.vb, b2), tensor_mul(tensor_mul(gb, gb), 1.0 - b2))
+        mb_hat := tensor_div(ly.mb, bc1)
+        vb_hat := tensor_div(ly.vb, bc2)
+        step_b := tensor_mul(tensor_div(mb_hat, tensor_add(tensor_sqrt(vb_hat), eps)), lr)
+        ly.b = tensor_sub(ly.b, step_b)
+
+        i -= 1
+    }
+    ^ loss
+} => nn_step_adam
+
+;; Train model for N epochs and return final loss
+q'(model, X, Y, epochs = 200, lr = 0.05) {
+    loss := 0.0
+    @ _ <- 0..epochs {
+        loss = nn_step_adam(model, X, Y, lr)
+    }
+    ^ loss
+} => nn_fit
+
+q'(model, X) => nn_forward(model, X) => nn_predict

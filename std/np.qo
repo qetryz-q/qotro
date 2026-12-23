@@ -1,0 +1,69 @@
+;; std/np.qo — NumPy & SciPy-style Numerical Computing on top of Q'otro Native C Tensors
+
+q'(x) => tensor(x) => np_array
+q'(shape) => tensor_zeros(shape) => np_zeros
+q'(shape) => tensor_ones(shape) => np_ones
+q'(shape, val) => tensor_full(shape, val) => np_full
+q'(start, end, step = 1.0) => tensor_arange(start, end, step) => np_arange
+q'(start, end, n = 50) => tensor_linspace(start, end, n) => np_linspace
+q'(n) => tensor_eye(n) => np_eye
+q'(shape) => tensor_rand(shape) => np_rand
+q'(shape) => tensor_randn(shape) => np_randn
+
+q'(a, b) => tensor_add(a, b) => np_add
+q'(a, b) => tensor_sub(a, b) => np_sub
+q'(a, b) => tensor_mul(a, b) => np_mul
+q'(a, b) => tensor_div(a, b) => np_div
+q'(a, b) => tensor_pow(a, b) => np_pow
+q'(a, b) => tensor_dot(a, b) => np_dot
+q'(a, b) => tensor_matmul(a, b) => np_matmul
+q'(a) => tensor_transpose(a) => np_T
+q'(a, shape) => tensor_reshape(a, shape) => np_reshape
+
+q'(a) => tensor_sum(a) => np_sum
+q'(a) => tensor_mean(a) => np_mean
+q'(a) => tensor_std(a) => np_std
+q'(a) => tensor_var(a) => np_var
+q'(a) => tensor_min(a) => np_min
+q'(a) => tensor_max(a) => np_max
+q'(a) => tensor_argmax(a) => np_argmax
+q'(a) => tensor_argmin(a) => np_argmin
+q'(a) => tensor_softmax(a) => np_softmax
+q'(A, b) => tensor_solve(A, b) => np_solve
+q'(a) => tensor_fft(a) => np_fft
+
+;; L2 norm of a tensor
+q'(a) {
+    ^ sqrt(tensor_dot(a, a))
+} => np_norm
+
+;; Z-score standardization: (x - mean) / std
+q'(a) {
+    m := tensor_mean(a)
+    s := tensor_std(a)
+    ? s == 0.0 { ^ tensor_sub(a, m) }
+    ^ tensor_div(tensor_sub(a, m), s)
+} => np_normalize
+
+;; Pearson correlation coefficient between two 1D tensors
+q'(x, y) {
+    dx := tensor_sub(x, tensor_mean(x))
+    dy := tensor_sub(y, tensor_mean(y))
+    denom := sqrt(tensor_dot(dx, dx) * tensor_dot(dy, dy))
+    ? denom == 0.0 { ^ 0.0 }
+    ^ tensor_dot(dx, dy) / denom
+} => np_corr
+
+;; Ordinary least squares linear regression: y = slope * x + intercept
+q'(x, y) {
+    mx := tensor_mean(x)
+    my := tensor_mean(y)
+    dx := tensor_sub(x, mx)
+    dy := tensor_sub(y, my)
+    sxx := tensor_dot(dx, dx)
+    ? sxx == 0.0 { ^ { "slope": 0.0, "intercept": my, "r2": 0.0 } }
+    slope := tensor_dot(dx, dy) / sxx
+    intercept := my - slope * mx
+    r := np_corr(x, y)
+    ^ { "slope": slope, "intercept": intercept, "r2": r * r }
+} => np_linreg

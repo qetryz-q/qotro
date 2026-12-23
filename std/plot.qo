@@ -1,0 +1,136 @@
+;; std/plot.qo — Matplotlib-style SVG & PNG Charting Library in pure Q'otro
+
+q'(arr) {
+    mn := float(arr[0])
+    mx := float(arr[0])
+    @ v <- arr {
+        fv := float(v)
+        ? fv < mn { mn = fv }
+        ? fv > mx { mx = fv }
+    }
+    ? mx == mn { mx = mn + 1.0 }
+    ^ (mn, mx)
+} => _plot_minmax
+
+q'(val, lo, hi, p_lo, p_hi) {
+    ^ p_lo + (float(val) - lo) / (hi - lo) * (p_hi - p_lo)
+} => _plot_map
+
+q'(w, h, title, body) {
+    svg := "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${w}\" height=\"${h}\" viewBox=\"0 0 ${w} ${h}\">"
+    svg = svg + "<rect width=\"100%\" height=\"100%\" fill=\"#111114\"/>"
+    ? slen(title) > 0 {
+        svg = svg + "<text x=\"${w / 2}\" y=\"28\" fill=\"#f4f4f5\" font-family=\"sans-serif\" font-size=\"16\" font-weight=\"700\" text-anchor=\"middle\">${title}</text>"
+    }
+    svg = svg + body + "</svg>"
+    ^ svg
+} => _plot_svg_wrap
+
+;; Line chart -> SVG string
+q'(xs, ys, title = "Line Chart", w = 640, h = 400, color = "#38bdf8") {
+    pad_l := 56.0; pad_r := 24.0; pad_t := 46.0; pad_b := 44.0
+    (xmin, xmax) := _plot_minmax(xs)
+    (ymin, ymax) := _plot_minmax(ys)
+    body := ""
+    ;; Grid & axes
+    @ i <- 0..=4 {
+        gy := pad_t + (h - pad_t - pad_b) * float(i) / 4.0
+        yv := ymax - (ymax - ymin) * float(i) / 4.0
+        body = body + "<line x1=\"${pad_l}\" y1=\"${gy}\" x2=\"${w - pad_r}\" y2=\"${gy}\" stroke=\"#27272a\" stroke-width=\"1\"/>"
+        body = body + "<text x=\"${pad_l - 8}\" y=\"${gy + 4}\" fill=\"#a1a1aa\" font-family=\"monospace\" font-size=\"11\" text-anchor=\"end\">${round(yv * 100.0) / 100.0}</text>"
+    }
+    body = body + "<line x1=\"${pad_l}\" y1=\"${h - pad_b}\" x2=\"${w - pad_r}\" y2=\"${h - pad_b}\" stroke=\"#52525b\" stroke-width=\"1.5\"/>"
+    body = body + "<line x1=\"${pad_l}\" y1=\"${pad_t}\" x2=\"${pad_l}\" y2=\"${h - pad_b}\" stroke=\"#52525b\" stroke-width=\"1.5\"/>"
+    pts := []
+    @ i <- 0..len(xs) {
+        px := _plot_map(xs[i], xmin, xmax, pad_l, float(w) - pad_r)
+        py := _plot_map(ys[i], ymin, ymax, float(h) - pad_b, pad_t)
+        push(pts, "${px},${py}")
+    }
+    body = body + "<polyline fill=\"none\" stroke=\"${color}\" stroke-width=\"2.5\" points=\"${join(pts, " ")}\"/>"
+    ^ _plot_svg_wrap(w, h, title, body)
+} => plot_line_svg
+
+;; Bar chart -> SVG string
+q'(labels, vals, title = "Bar Chart", w = 640, h = 400, color = "#a78bfa") {
+    pad_l := 56.0; pad_r := 24.0; pad_t := 46.0; pad_b := 48.0
+    (ymin, ymax) := _plot_minmax(vals)
+    ? ymin > 0.0 { ymin = 0.0 }
+    plot_w := float(w) - pad_l - pad_r
+    plot_h := float(h) - pad_t - pad_b
+    n := len(vals)
+    slot := plot_w / float(n)
+    bw := slot * 0.68
+    body := "<line x1=\"${pad_l}\" y1=\"${h - pad_b}\" x2=\"${w - pad_r}\" y2=\"${h - pad_b}\" stroke=\"#52525b\" stroke-width=\"1.5\"/>"
+    @ i <- 0..n {
+        bh := (float(vals[i]) - ymin) / (ymax - ymin) * plot_h
+        bx := pad_l + float(i) * slot + (slot - bw) * 0.5
+        by := float(h) - pad_b - bh
+        body = body + "<rect x=\"${bx}\" y=\"${by}\" width=\"${bw}\" height=\"${bh}\" rx=\"4\" fill=\"${color}\"/>"
+        body = body + "<text x=\"${bx + bw * 0.5}\" y=\"${h - pad_b + 16}\" fill=\"#a1a1aa\" font-family=\"sans-serif\" font-size=\"11\" text-anchor=\"middle\">${labels[i]}</text>"
+    }
+    ^ _plot_svg_wrap(w, h, title, body)
+} => plot_bar_svg
+
+;; Scatter plot -> SVG string
+q'(xs, ys, title = "Scatter Plot", w = 640, h = 400, color = "#34d399") {
+    pad_l := 56.0; pad_r := 24.0; pad_t := 46.0; pad_b := 44.0
+    (xmin, xmax) := _plot_minmax(xs)
+    (ymin, ymax) := _plot_minmax(ys)
+    body := "<line x1=\"${pad_l}\" y1=\"${h - pad_b}\" x2=\"${w - pad_r}\" y2=\"${h - pad_b}\" stroke=\"#52525b\" stroke-width=\"1.5\"/>"
+    body = body + "<line x1=\"${pad_l}\" y1=\"${pad_t}\" x2=\"${pad_l}\" y2=\"${h - pad_b}\" stroke=\"#52525b\" stroke-width=\"1.5\"/>"
+    @ i <- 0..len(xs) {
+        px := _plot_map(xs[i], xmin, xmax, pad_l, float(w) - pad_r)
+        py := _plot_map(ys[i], ymin, ymax, float(h) - pad_b, pad_t)
+        body = body + "<circle cx=\"${px}\" cy=\"${py}\" r=\"4\" fill=\"${color}\"/>"
+    }
+    ^ _plot_svg_wrap(w, h, title, body)
+} => plot_scatter_svg
+
+q'(svg, path) => write_file(path, svg) => plot_save_svg
+
+;; Direct PNG rendering helpers using built-in img_new & img_save_png
+q'(img, x, y, r, g, b) {
+    w := img["w"]
+    h := img["h"]
+    ? x < 0 || y < 0 || x >= w || y >= h { ^ nil }
+    pix := img["pixels"]
+    idx := (y * w + x) * 4
+    pix[idx] = r
+    pix[idx + 1] = g
+    pix[idx + 2] = b
+    pix[idx + 3] = 255
+} => _plot_px
+
+q'(img, x0, y0, x1, y1, r, g, b) {
+    dx := x1 - x0
+    dy := y1 - y0
+    steps := abs(dy)
+    ? abs(dx) > steps { steps = abs(dx) }
+    ? steps < 1 { _plot_px(img, x0, y0, r, g, b); ^ nil }
+    @ i <- 0..=steps {
+        x := int(round(float(x0) + float(dx) * float(i) / float(steps)))
+        y := int(round(float(y0) + float(dy) * float(i) / float(steps)))
+        _plot_px(img, x, y, r, g, b)
+    }
+} => _plot_line_px
+
+;; Line chart -> RGBA image map (save with img_save_png)
+q'(xs, ys, w = 480, h = 300) {
+    img := img_new(w, h, 0x111114FF)
+    pad := 32
+    (xmin, xmax) := _plot_minmax(xs)
+    (ymin, ymax) := _plot_minmax(ys)
+    _plot_line_px(img, pad, h - pad, w - pad, h - pad, 120, 120, 130)
+    _plot_line_px(img, pad, pad, pad, h - pad, 120, 120, 130)
+    @ i <- 1..len(xs) {
+        x0 := int(round(_plot_map(xs[i - 1], xmin, xmax, float(pad), float(w - pad))))
+        y0 := int(round(_plot_map(ys[i - 1], ymin, ymax, float(h - pad), float(pad))))
+        x1 := int(round(_plot_map(xs[i], xmin, xmax, float(pad), float(w - pad))))
+        y1 := int(round(_plot_map(ys[i], ymin, ymax, float(h - pad), float(pad))))
+        _plot_line_px(img, x0, y0, x1, y1, 56, 189, 248)
+    }
+    ^ img
+} => plot_line_png
+
+q'(img, path) => img_save_png(path, img) => plot_save_png

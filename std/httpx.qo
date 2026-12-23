@@ -1,0 +1,92 @@
+;; std/httpx.qo — Modern HTTPX-style HTTP Client (base URL, headers, JSON, retries, concurrent gather)
+
+form HttpClient {
+    base_url,
+    headers,
+    retries
+}
+
+q'(base_url = "", headers = nil, retries = 1) {
+    h := headers
+    ? h == nil { h = {} }
+    ^ HttpClient(base_url, h, retries)
+} => httpx_client
+
+q'(base, path) {
+    ? contains(path, "://") { ^ path }
+    ? slen(base) == 0 { ^ path }
+    b := base
+    p := path
+    ? substr(b, slen(b) - 1, 1) == "/" { b = substr(b, 0, slen(b) - 1) }
+    ? slen(p) > 0 && substr(p, 0, 1) != "/" { p = "/" + p }
+    ^ b + p
+} => _httpx_url
+
+q'(a, b) {
+    out := {}
+    ? a != nil {
+        @ k <- mkeys(a) { out[k] = a[k] }
+    }
+    ? b != nil {
+        @ k <- mkeys(b) { out[k] = b[k] }
+    }
+    ^ out
+} => _httpx_merge_hdrs
+
+;; Execute HTTP request with automatic retry on transport errors (status <= 0)
+q'(cli, method, path, body = "", headers = nil) {
+    url := _httpx_url(cli.base_url, path)
+    hdrs := _httpx_merge_hdrs(cli.headers, headers)
+    tries := cli.retries
+    ? tries < 1 { tries = 1 }
+    res := { "status": 0, "body": "", "headers": {}, "ok": false }
+    @ i <- 0..tries {
+        r := http_req(upper(method), url, str(body), hdrs)
+        st := mget(r, "status")
+        ? st == nil { st = 0 }
+        bd := mget(r, "body")
+        ? bd == nil { bd = "" }
+        hd := mget(r, "headers")
+        ? hd == nil { hd = {} }
+        res = {
+            "status": st,
+            "body": bd,
+            "headers": hd,
+            "ok": st >= 200 && st < 300,
+            "url": url
+        }
+        ? st > 0 { stop }
+        ? i + 1 < tries { sleep(50 * (i + 1)) }
+    }
+    ^ res
+} => httpx_request
+
+q'(cli, path, headers = nil) => httpx_request(cli, "GET", path, "", headers) => httpx_get
+
+q'(cli, path, data, headers = nil) {
+    h := _httpx_merge_hdrs({ "Content-Type": "application/json" }, headers)
+    ^ httpx_request(cli, "POST", path, json_stringify(data), h)
+} => httpx_post_json
+
+q'(cli, path, data, headers = nil) {
+    h := _httpx_merge_hdrs({ "Content-Type": "application/json" }, headers)
+    ^ httpx_request(cli, "PUT", path, json_stringify(data), h)
+} => httpx_put_json
+
+q'(cli, path, headers = nil) => httpx_request(cli, "DELETE", path, "", headers) => httpx_delete
+
+q'(resp) => json_parse(resp["body"]) => httpx_json
+
+;; Fetch multiple paths concurrently using native OS threads (go / await)
+q'(cli, paths, headers = nil) {
+    tasks := []
+    @ p <- paths {
+        t := go(httpx_get, cli, p, headers)
+        push(tasks, t)
+    }
+    out := []
+    @ t <- tasks {
+        push(out, await(t))
+    }
+    ^ out
+} => httpx_gather

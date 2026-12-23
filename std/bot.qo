@@ -1,0 +1,157 @@
+;; std/bot.qo — aiogram-style Telegram Bot Framework in pure Q'otro
+
+form Bot {
+    token,
+    api_base,
+    dry_run,
+    sent_log
+}
+
+form Dispatcher {
+    commands,
+    text_handlers,
+    callback_handlers
+}
+
+;; Create a Telegram Bot client (set dry_run = true for offline testing without network)
+q'(token, dry_run = false) {
+    base := "https://api.telegram.org/bot" + token
+    ^ Bot(token, base, dry_run, [])
+} => bot_new
+
+q'() => Dispatcher({}, [], []) => dp_new
+
+;; Register /command handler: fn(bot, msg, args_str)
+q'(dp, cmd, handler) {
+    k := cmd
+    ? slen(k) > 0 && substr(k, 0, 1) == "/" { k = substr(k, 1, slen(k) - 1) }
+    dp.commands[lower(k)] = handler
+    ^ dp
+} => dp_command
+
+;; Register fallback text message handler: fn(bot, msg)
+q'(dp, handler) {
+    push(dp.text_handlers, handler)
+    ^ dp
+} => dp_on_text
+
+;; Register callback_query handler matching data prefix: fn(bot, cq)
+q'(dp, prefix, handler) {
+    push(dp.callback_handlers, { "prefix": prefix, "fn": handler })
+    ^ dp
+} => dp_on_callback
+
+;; Build Telegram InlineKeyboardMarkup from rows of [label, callback_data] pairs
+q'(rows) {
+    kb := []
+    @ row <- rows {
+        btn_row := []
+        @ pair <- row {
+            push(btn_row, { "text": pair[0], "callback_data": pair[1] })
+        }
+        push(kb, btn_row)
+    }
+    ^ { "inline_keyboard": kb }
+} => bot_inline_keyboard
+
+;; Call any Telegram Bot API method via native HTTPS client (or record in sent_log if dry_run)
+q'(bot, method, payload) {
+    ? bot.dry_run {
+        rec := { "method": method, "payload": payload }
+        push(bot.sent_log, rec)
+        ^ { "ok": true, "result": rec }
+    }
+    url := bot.api_base + "/" + method
+    r := http_req("POST", url, json_stringify(payload), { "Content-Type": "application/json" })
+    bd := mget(r, "body")
+    ? bd == nil || slen(bd) == 0 { ^ { "ok": false, "status": mget(r, "status") } }
+    ^ json_parse(bd)
+} => bot_call
+
+;; Send a text message (optional inline keyboard reply_markup)
+q'(bot, chat_id, text, reply_markup = nil) {
+    payload := { "chat_id": chat_id, "text": str(text) }
+    ? reply_markup != nil { payload["reply_markup"] = reply_markup }
+    ^ bot_call(bot, "sendMessage", payload)
+} => bot_send
+
+;; Answer a callback query
+q'(bot, callback_query_id, text = "") {
+    ^ bot_call(bot, "answerCallbackQuery", {
+        "callback_query_id": callback_query_id,
+        "text": str(text)
+    })
+} => bot_answer_callback
+
+;; Dispatch a single Telegram Update map (works for both polling, webhooks, and unit tests)
+q'(dp, bot, update) {
+    ;; 1. Callback query
+    cq := mget(update, "callback_query")
+    ? cq != nil {
+        data := mget(cq, "data")
+        ? data == nil { data = "" }
+        @ h <- dp.callback_handlers {
+            pfx := h["prefix"]
+            ? slen(pfx) == 0 || (slen(data) >= slen(pfx) && substr(data, 0, slen(pfx)) == pfx) {
+                fn := h["fn"]
+                ^ fn(bot, cq)
+            }
+        }
+        ^ nil
+    }
+
+    ;; 2. Message
+    msg := mget(update, "message")
+    ? msg == nil { ^ nil }
+    text := mget(msg, "text")
+    ? text == nil { ^ nil }
+    t := trim(text)
+
+    ;; Command routing: /cmd args
+    ? slen(t) > 1 && substr(t, 0, 1) == "/" {
+        sp := index_of(t, " ")
+        cmd_raw := ""
+        args_str := ""
+        ? sp < 0 {
+            cmd_raw = substr(t, 1, slen(t) - 1)
+        } ! {
+            cmd_raw = substr(t, 1, sp - 1)
+            args_str = trim(substr(t, sp + 1, slen(t) - sp - 1))
+        }
+        ;; Strip optional @botname suffix
+        at_i := index_of(cmd_raw, "@")
+        ? at_i >= 0 { cmd_raw = substr(cmd_raw, 0, at_i) }
+        cmd_key := lower(cmd_raw)
+        ? mhas(dp.commands, cmd_key) {
+            fn := dp.commands[cmd_key]
+            ^ fn(bot, msg, args_str)
+        }
+    }
+
+    ;; Plain text handlers
+    @ fn <- dp.text_handlers {
+        fn(bot, msg)
+    }
+    ^ nil
+} => bot_dispatch
+
+;; Long-polling loop (set max_loops > 0 to bound iterations, or 0 to run indefinitely)
+q'(dp, bot, offset = 0, max_loops = 0) {
+    cur_off := offset
+    loops := 0
+    @ max_loops == 0 || loops < max_loops {
+        res := bot_call(bot, "getUpdates", { "offset": cur_off, "timeout": 20 })
+        ? mget(res, "ok") == true {
+            updates := mget(res, "result")
+            ? updates != nil {
+                @ upd <- updates {
+                    uid := mget(upd, "update_id")
+                    ? uid != nil && uid >= cur_off { cur_off = uid + 1 }
+                    bot_dispatch(dp, bot, upd)
+                }
+            }
+        }
+        loops += 1
+    }
+    ^ cur_off
+} => bot_poll

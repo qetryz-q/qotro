@@ -393,6 +393,120 @@ check_ok("stdlib_ui_immediate_mode",
     }
 }
 
+
+;; 37. v1.3 Stage 1 — Native C Tensor Engine & std/np.qo (NumPy/SciPy)
+check_ok("v130_tensor_and_np_core",
+    "link \"std/np.qo\"\na := np_array([[1, 2], [3, 4]])\nb := np_array([[5, 6], [7, 8]])\nc := np_matmul(a, b)\nA := np_array([[2, 1], [1, 3]])\nsol := np_solve(A, np_array([5, 10]))\nfft := np_fft(np_array([1, 0, 1, 0]))\nsm := np_softmax(np_array([1.0, 2.0, 3.0]))\nlr := np_linreg(np_array([1, 2, 3, 4]), np_array([3, 5, 7, 9]))\n~>> (typeof(a), len(a), tensor_shape(a), tensor_to_arr(c), tensor_to_arr(np_T(a)), round(tensor_get(sol, 0) * 100.0) / 100.0, round(tensor_get(sol, 1) * 100.0) / 100.0, round(tensor_get(fft[0], 0)), round(np_sum(sm) * 1000.0) / 1000.0, round(mget(lr, \"slope\")), round(mget(lr, \"intercept\")), round(mget(lr, \"r2\")))",
+    "(\"tensor\", 2, [2, 2], [[19, 22], [43, 50]], [[1, 3], [2, 4]], 1, 3, 2, 1, 2, 1, 1)")
+
+;; 38. v1.3 Stage 1 — DataFrame Library (std/df.qo — Pandas/Polars)
+check_ok("v130_stdlib_df_pandas",
+    "link \"std/df.qo\"\ncsv := \"name,dept,salary\\nAlice,Eng,120\\nBob,Sales,90\\nCarol,Eng,140\\nDave,Sales,100\"\nd := df_parse_csv(csv)\nf := df_filter(d, q'(r) => r[\"salary\"] >= 100)\ns := df_sort_by(f, \"salary\", false)\nw := df_with_col(s, \"bonus\", q'(r) => r[\"salary\"] * 0.1)\nagg := df_agg(d, \"dept\", \"salary\", \"mean\")\ndesc := df_describe(d)\ntbl := df_format(agg)\n~>> (df_shape(d), df_shape(f), df_col(s, \"name\"), df_col(w, \"bonus\")[0], round(mget(mget(desc, \"salary\"), \"mean\") * 10.0) / 10.0, contains(tbl, \"Eng\"), contains(tbl, \"130\"), contains(df_to_csv(d), \"Carol,Eng,140\"))",
+    "((4, 3), (3, 3), [\"Carol\", \"Alice\", \"Dave\"], 14, 112.5, true, true, true)")
+
+;; 39. v1.3 Stage 1 — Charting & Plotting (std/plot.qo — SVG & PNG)
+check_ok("v130_stdlib_plot_svg_png",
+    "link \"std/plot.qo\"\ns1 := plot_line_svg([1, 2, 3], [4, 1, 6], \"Line\")\ns2 := plot_bar_svg([\"A\", \"B\"], [10, 25], \"Bars\")\ns3 := plot_scatter_svg([1, 2, 3], [2, 4, 3], \"Dots\")\nimg := plot_line_png([0, 1, 2], [0, 5, 2], 120, 80)\nplot_save_png(img, \".test_plot_v130.png\")\nraw := read_bytes(\".test_plot_v130.png\")\nrm(\".test_plot_v130.png\")\n~>> (contains(s1, \"<polyline\"), contains(s2, \"<rect\"), contains(s3, \"<circle\"), len(raw) > 50, raw[0] == 137 && raw[1] == 80 && raw[2] == 78 && raw[3] == 71)",
+    "(true, true, true, true, true)")
+
+;; 40. v1.3 Stage 1 — Mini-PyTorch Neural Network Training (std/nn.qo — XOR)
+check_ok("v130_stdlib_nn_xor_train",
+    "link \"std/nn.qo\"\nnet := nn_mlp([2, 6, 1])\nX := tensor([[0, 0], [0, 1], [1, 0], [1, 1]])\nY := tensor([[0], [1], [1], [0]])\nloss := nn_fit(net, X, Y, 500, 0.05)\np := nn_predict(net, X)\np00 := tensor_get(p, 0, 0)\np01 := tensor_get(p, 1, 0)\np10 := tensor_get(p, 2, 0)\np11 := tensor_get(p, 3, 0)\n~>> (loss < 0.05, p00 < 0.25 && p01 > 0.75 && p10 > 0.75 && p11 < 0.25)",
+    "(true, true)")
+
+
+;; 41. v1.3 Stage 2 — Rich Terminal, Icecream, tqdm & Tenacity Retries
+check_ok("v130_stdlib_rich_tqdm",
+    "link \"std/rich.qo\"\nlink \"std/tqdm.qo\"\nst := rich_strip(rich_bold(rich_green(\"OK\")))\npnl := rich_panel(\"Box\", \"Hi\", 16)\ntbl := rich_table([\"K\", \"V\"], [[\"a\", 1]])\nbar := tqdm_bar(1, 2, 10, \"Job\")\ntries := 0\nr := retry_call(q'(a) { tries += 1; ? tries < 3 { fault \"err\" }; ^ tries }, 4, 1)\n~>> (st, contains(pnl, \"Box\"), contains(tbl, \"| a | 1 |\"), bar, r)",
+    "(\"OK\", true, true, \"Job [#####-----] 50% (1/2)\", 3)")
+
+;; 42. v1.3 Stage 2 — pathlib (std/path.qo) & UUID v4 (std/uuid.qo)
+check_ok("v130_stdlib_path_uuid",
+    "link \"std/path.qo\"\nlink \"std/uuid.qo\"\np := path_join(\"/usr/local\", \"../bin/app.qo\")\nu1 := uuid4()\nu2 := uuid4()\n~>> (p, path_dirname(p), path_basename(p), path_stem(p), path_ext(p), path_with_ext(p, \".c\"), path_is_abs(p), uuid_is_valid(u1), u1 != u2, uuid_is_valid(\"bad\"))",
+    "(\"/usr/bin/app.qo\", \"/usr/bin\", \"app.qo\", \"app\", \".qo\", \"/usr/bin/app.c\", true, true, true, false)")
+
+;; 43. v1.3 Stage 2 — collections & itertools (std/iter.qo)
+check_ok("v130_stdlib_iter_collections",
+    "link \"std/iter.qo\"\nmc := most_common([\"a\", \"b\", \"a\", \"c\", \"a\", \"b\"], 2)\nzp := zip_lists([1, 2], [\"x\", \"y\"])\npw := pairwise([10, 20, 30])\ndm := {}\ndv := default_get(dm, \"k\", 99)\ndq := deque_new()\ndeque_push_back(dq, 2)\ndeque_push_front(dq, 1)\ndeque_push_back(dq, 3)\n~>> (mc, zp, pw, dv, deque_pop_front(dq), deque_pop_back(dq), deque_len(dq))",
+    "([[\"a\", 3], [\"b\", 2]], [[1, \"x\"], [2, \"y\"]], [[10, 20], [20, 30]], 99, 1, 3, 1)")
+
+;; 44. v1.3 Stage 2 — Faker (std/faker.qo) & Freezegun/Responses (std/mock.qo)
+check_ok("v130_stdlib_faker_mock",
+    "link \"std/faker.qo\"\nlink \"std/mock.qo\"\nfaker_seed(77)\nu1 := fake_user()\nfaker_seed(77)\nu2 := fake_user()\nfreeze_time(1700000000000)\nt0 := mock_now_unix()\ntick_time(5000)\nt1 := mock_now_unix()\nunfreeze_time()\nmock_http_reset()\nmock_http_add(\"GET\", \"/users\", 200, \"ok\")\nr1 := mock_http_request(\"GET\", \"https://api.test/users\")\nr2 := mock_http_request(\"POST\", \"https://api.test/none\")\n~>> (u1[\"name\"] == u2[\"name\"], contains(u1[\"email\"], \"@\"), t0, t1, r1[\"status\"], r1[\"ok\"], r2[\"status\"], len(mock_http_calls()))",
+    "(true, true, 1700000000, 1700000005, 200, true, 404, 2)")
+
+;; 45. v1.3 Stage 2 — Native Code Formatter (qotro fmt)
+? true {
+    write_file(".test_fmt_sample.qo", "q'(x) {\n? x > 0 {\n^ x\n}\n^ 0\n} => f\n")
+    r_chk1 := proc_run("./qotro fmt --check .test_fmt_sample.qo")
+    r_fix  := proc_run("./qotro fmt .test_fmt_sample.qo")
+    r_chk2 := proc_run("./qotro fmt --check .test_fmt_sample.qo")
+    out_src := read_file(".test_fmt_sample.qo")
+    rm(".test_fmt_sample.qo")
+    total += 1
+    ? r_chk1.code != 0 && r_fix.code == 0 && r_chk2.code == 0 && contains(out_src, "    ? x > 0 {\n        ^ x\n    }") {
+        passed += 1
+        ~>> "OK   [v130_cli_fmt_black]"
+    } ! {
+        ~>> "FAIL [v130_cli_fmt_black] chk1=${r_chk1.code} fix=${r_fix.code} chk2=${r_chk2.code} out=${out_src}"
+    }
+}
+
+
+;; 46. v1.3 Stage 3 — HTML Parser & Scraper (std/scrape.qo — Scrapy/BS4)
+check_ok("v130_stdlib_scrape_html",
+    "link \"std/scrape.qo\"\nh := \"<html><head><title>Q'otro</title><meta name=\\\"description\\\" content=\\\"Fast\\\"></head><body><h1 id=\\\"hdr\\\">Hi</h1><p class=\\\"lead info\\\">A &amp; B</p><a href=\\\"/go\\\">Go</a></body></html>\"\nmt := html_meta(h)\nln := html_links(h)\np := html_select(h, \"p.lead\")\nh1 := html_select(h, \"#hdr\")\n~>> (mt[\"title\"], mt[\"meta\"][\"description\"], len(ln), ln[0][\"href\"], p[0][\"text\"], h1[0][\"text\"])",
+    "(\"Q'otro\", \"Fast\", 1, \"/go\", \"A & B\", \"Hi\")")
+
+;; 47. v1.3 Stage 3 — Background Task Queue (std/queue.qo — Celery + OS threads)
+check_ok("v130_stdlib_queue_celery",
+    "link \"std/queue.qo\"\nq := queue_new()\nqueue_register(q, \"mul\", q'(x) => x * 3)\nqueue_register(q, \"err\", q'(x) { fault \"fail\" })\nt1 := queue_enqueue(q, \"mul\", 14)\nt2 := queue_enqueue(q, \"mul\", 10)\nt3 := queue_enqueue(q, \"err\", 0, 1)\nran := queue_run_parallel(q)\nst := queue_stats(q)\n~>> (ran, queue_get(q, t1)[\"result\"], queue_get(q, t2)[\"result\"], queue_get(q, t3)[\"status\"], queue_get(q, t3)[\"attempts\"], st[\"done\"], st[\"failed\"])",
+    "(3, 42, 30, \"failed\", 2, 2, 1)")
+
+;; 48. v1.3 Stage 3 — Telegram Bot Framework (std/bot.qo — aiogram)
+check_ok("v130_stdlib_bot_aiogram",
+    "link \"std/bot.qo\"\nb := bot_new(\"TOK\", true)\ndp := dp_new()\nkb := bot_inline_keyboard([[[\"Go\", \"act:go\"]]])\ndp_command(dp, \"/start\", q'(bot, msg, args) { bot_send(bot, msg[\"chat\"][\"id\"], \"Hi \" + args, kb) })\ndp_on_text(dp, q'(bot, msg) { bot_send(bot, msg[\"chat\"][\"id\"], \"Echo:\" + msg[\"text\"]) })\ndp_on_callback(dp, \"act:\", q'(bot, cq) { bot_answer_callback(bot, cq[\"id\"], \"OK:\" + cq[\"data\"]) })\nbot_dispatch(dp, b, { \"message\": { \"chat\": { \"id\": 9 }, \"text\": \"/start Bob\" } })\nbot_dispatch(dp, b, { \"message\": { \"chat\": { \"id\": 9 }, \"text\": \"yo\" } })\nbot_dispatch(dp, b, { \"callback_query\": { \"id\": \"c1\", \"data\": \"act:go\" } })\n~>> (len(b.sent_log), b.sent_log[0][\"payload\"][\"text\"], b.sent_log[1][\"payload\"][\"text\"], b.sent_log[2][\"payload\"][\"text\"])",
+    "(3, \"Hi Bob\", \"Echo:yo\", \"OK:act:go\")")
+
+;; 49. v1.3 Stage 3 — HTTPX Client & Concurrent Gather (std/httpx.qo)
+? true {
+    write_file(".test_httpx_srv.qo",
+        "srv := http_listen(18937)\n" +
+        "@ _ <- 0..2 {\n" +
+        "    req := http_accept(srv)\n" +
+        "    ? http_path(req) == \"/ping\" {\n" +
+        "        http_send(req, \"application/json\", \"{\\\"pong\\\":true}\")\n" +
+        "    } ! {\n" +
+        "        http_send(req, \"application/json\", \"{\\\"echo\\\":\" + http_body(req) + \"}\")\n" +
+        "    }\n" +
+        "}\n")
+    write_file(".test_httpx_cli.qo",
+        "link \"std/httpx.qo\"\n" +
+        "cli := httpx_client(\"http://127.0.0.1:18937\", { \"X-Agent\": \"Qotro\" })\n" +
+        "r1 := httpx_get(cli, \"/ping\")\n" +
+        "r2 := httpx_post_json(cli, \"/echo\", { \"v\": 77 })\n" +
+        "~>> (r1[\"status\"], httpx_json(r1)[\"pong\"], r2[\"status\"], httpx_json(r2)[\"echo\"][\"v\"])\n")
+    stask := spawn("./qotro .test_httpx_srv.qo")
+    sleep(150)
+    pr := proc_run("./qotro .test_httpx_cli.qo")
+    task_wait(stask)
+    rm(".test_httpx_srv.qo")
+    rm(".test_httpx_cli.qo")
+    total += 1
+    ? pr.code == 0 && contains(pr.stdout, "(200, true, 200, 77)") {
+        passed += 1
+        ~>> "OK   [v130_stdlib_httpx_client]"
+    } ! {
+        ~>> "FAIL [v130_stdlib_httpx_client] got: ${pr.stdout}"
+    }
+}
+
+
+;; 50. v1.3 Stage 4 — Image Processing, Computer Vision & QR Code Generator (std/img.qo)
+check_ok("v130_cv_and_qr",
+    "link \"std/img.qo\"\nim := img_new(16, 12, 0xFF8040FF)\nrz := img_resize(im, 8, 6)\ncr := img_crop(im, 2, 2, 6, 4)\nrt := img_rotate(im, 90)\nfl := img_flip(im, true)\ngr := img_grayscale(im)\ninv := img_invert(im)\nbl := img_blur(im, 1)\ned := img_edges(im)\nth := img_threshold(im, 100)\nthumb := img_thumbnail(im, 8, 8)\nqr := img_qr(\"QOTRO-1.3\", 4)\npng := img_encode_png(qr)\nasc := img_ascii(qr, 10, 5)\n~>> (img_size(rz), img_size(cr), img_size(rt), img_size(fl), gr[\"pixels\"][0] == gr[\"pixels\"][1], inv[\"pixels\"][0] == 0, img_size(bl), img_size(ed), th[\"pixels\"][0] == 255, img_size(thumb), img_size(qr), len(png) > 100, png[0] == 137 && png[1] == 80, slen(asc) > 20)",
+    "((8, 6), (6, 4), (12, 16), (16, 12), true, true, (16, 12), (16, 12), true, (8, 6), (116, 116), true, true, true)")
+
 rm(".test_tmp.qo")
 ~>> "\nTotal: ${passed}/${total} passed"
 ? passed != total { fault "test failures detected" }

@@ -1,0 +1,123 @@
+;; std/iter.qo — collections (Counter, defaultdict, deque) & itertools in pure Q'otro
+
+;; Count occurrences of each element (keys are str(item))
+q'(arr) {
+    counts := {}
+    @ x <- arr {
+        k := str(x)
+        ? mhas(counts, k) {
+            counts[k] = counts[k] + 1
+        } ! {
+            counts[k] = 1
+        }
+    }
+    ^ counts
+} => counter
+
+;; Return top-N [key, count] pairs sorted descending by count
+q'(arr, n = 5) {
+    c := counter(arr)
+    pairs := []
+    @ k <- mkeys(c) {
+        push(pairs, [k, c[k]])
+    }
+    sorted := sort(pairs, q'(a, b) {
+        ? a[1] > b[1] { ^ -1 }
+        ? a[1] < b[1] { ^ 1 }
+        ? a[0] < b[0] { ^ -1 }
+        ? a[0] > b[0] { ^ 1 }
+        ^ 0
+    })
+    lim := len(sorted)
+    ? n < lim { lim = n }
+    ^ slice(sorted, 0, lim)
+} => most_common
+
+;; defaultdict-style lookup: sets default value if key is missing
+q'(m, key, default_val) {
+    ? !mhas(m, key) { m[key] = default_val }
+    ^ m[key]
+} => default_get
+
+;; Zip two arrays into array of [a[i], b[i]] pairs
+q'(a, b) {
+    n := len(a)
+    ? len(b) < n { n = len(b) }
+    out := []
+    @ i <- 0..n { push(out, [a[i], b[i]]) }
+    ^ out
+} => zip_lists
+
+;; Enumerate array into [[0, x0], [1, x1], ...]
+q'(arr) {
+    out := []
+    @ i <- 0..len(arr) { push(out, [i, arr[i]]) }
+    ^ out
+} => enumerate_list
+
+;; Chain an array of arrays into a single flat array
+q'(arrays) {
+    out := []
+    @ sub <- arrays {
+        @ x <- sub { push(out, x) }
+    }
+    ^ out
+} => chain
+
+q'(arr, n) {
+    lim := len(arr)
+    ? n < lim { lim = n }
+    ? lim < 0 { lim = 0 }
+    ^ slice(arr, 0, lim)
+} => take
+
+q'(arr, n) {
+    start := n
+    ? start < 0 { start = 0 }
+    ? start > len(arr) { start = len(arr) }
+    ^ slice(arr, start, len(arr))
+} => drop
+
+;; Consecutive pairs: [a, b, c] -> [[a, b], [b, c]]
+q'(arr) {
+    out := []
+    ? len(arr) < 2 { ^ out }
+    @ i <- 0..(len(arr) - 1) {
+        push(out, [arr[i], arr[i + 1]])
+    }
+    ^ out
+} => pairwise
+
+;; Cartesian product of two arrays
+q'(a, b) {
+    out := []
+    @ x <- a {
+        @ y <- b { push(out, [x, y]) }
+    }
+    ^ out
+} => product
+
+;; Double-ended queue (deque)
+form Deque {
+    items
+}
+
+q'() => Deque([]) => deque_new
+q'(dq) => len(dq.items) => deque_len
+q'(dq, val) { push(dq.items, val); ^ dq } => deque_push_back
+q'(dq, val) {
+    nitems := [val]
+    @ x <- dq.items { push(nitems, x) }
+    dq.items = nitems
+    ^ dq
+} => deque_push_front
+q'(dq) {
+    ? len(dq.items) == 0 { ^ nil }
+    ^ pop(dq.items)
+} => deque_pop_back
+q'(dq) {
+    ? len(dq.items) == 0 { ^ nil }
+    v := dq.items[0]
+    dq.items = slice(dq.items, 1, len(dq.items))
+    ^ v
+} => deque_pop_front

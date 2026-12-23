@@ -92,7 +92,7 @@ static inline void q_cond_destroy(q_cond_t *c) { pthread_cond_destroy(c); }
 #include <setjmp.h>
 #include <errno.h>
 
-#define QOTRO_VERSION "1.2.0"
+#define QOTRO_VERSION "1.3.0"
 
 /* ===== VALUE REPRESENTATION (16-BYTE TAGGED QVal) ===== */
 
@@ -159,7 +159,8 @@ typedef enum {
     QOBJ_THREAD,
     QOBJ_BYTES,
     QOBJ_FFI_LIB,
-    QOBJ_FFI_FN
+    QOBJ_FFI_FN,
+    QOBJ_TENSOR
 } QObjType;
 
 struct QObj {
@@ -264,6 +265,14 @@ typedef struct {
     int64_t  cap;
     int      external;
 } QObjBytes;
+
+typedef struct {
+    QObj     obj;
+    int      ndim;
+    int64_t  shape[8];
+    int64_t  size;
+    double  *data;
+} QObjTensor;
 
 typedef struct {
     QObj     obj;
@@ -858,6 +867,9 @@ static void q_register_net_builtins(QVM *vm);
 static void q_register_sys_builtins(QVM *vm);
 static void q_register_zip_builtins(QVM *vm);
 static void q_register_media_builtins(QVM *vm);
+static void q_register_tensor_builtins(QVM *vm);
+static void q_register_cv_builtins(QVM *vm);
+static QVal qbi_fmt_code(QVM *vm, int argc, QVal *args);
 
 /* q_bundle.c */
 static int q_get_self_path(const char *argv0, char *out, size_t cap);

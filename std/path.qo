@@ -1,0 +1,86 @@
+;; std/path.qo — pathlib-style cross-platform path manipulation
+
+q'(p) => replace(str(p), "\\", "/") => _path_slash
+
+q'(p) {
+    s := _path_slash(p)
+    ? slen(s) == 0 { ^ false }
+    ? substr(s, 0, 1) == "/" { ^ true }
+    ? slen(s) >= 2 && substr(s, 1, 1) == ":" { ^ true }
+    ^ false
+} => path_is_abs
+
+q'(p) {
+    s := _path_slash(p)
+    is_abs := slen(s) > 0 && substr(s, 0, 1) == "/"
+    parts := split(s, "/")
+    stack := []
+    @ part <- parts {
+        ? slen(part) == 0 || part == "." { skip }
+        ? part == ".." {
+            ? len(stack) > 0 && stack[len(stack) - 1] != ".." {
+                pop(stack)
+            } ?! !is_abs {
+                push(stack, "..")
+            }
+            skip
+        }
+        push(stack, part)
+    }
+    joined := join(stack, "/")
+    ? is_abs { ^ "/" + joined }
+    ? slen(joined) == 0 { ^ "." }
+    ^ joined
+} => path_norm
+
+q'(a, b) {
+    sa := _path_slash(a)
+    sb := _path_slash(b)
+    ? slen(sa) == 0 { ^ path_norm(sb) }
+    ? slen(sb) == 0 { ^ path_norm(sa) }
+    ? path_is_abs(sb) { ^ path_norm(sb) }
+    ^ path_norm(sa + "/" + sb)
+} => path_join
+
+q'(p) {
+    s := path_norm(p)
+    ? s == "/" { ^ "/" }
+    parts := split(s, "/")
+    ? len(parts) <= 1 { ^ "." }
+    res := join(slice(parts, 0, len(parts) - 1), "/")
+    ? slen(res) == 0 { ^ "/" }
+    ^ res
+} => path_dirname
+
+q'(p) {
+    s := path_norm(p)
+    ? s == "/" { ^ "" }
+    parts := split(s, "/")
+    ^ parts[len(parts) - 1]
+} => path_basename
+
+q'(p) {
+    base := path_basename(p)
+    dot := -1
+    @ i <- 0..slen(base) {
+        ? substr(base, i, 1) == "." { dot = i }
+    }
+    ? dot <= 0 { ^ "" }
+    ^ substr(base, dot, slen(base) - dot)
+} => path_ext
+
+q'(p) {
+    base := path_basename(p)
+    ext := path_ext(base)
+    ? slen(ext) == 0 { ^ base }
+    ^ substr(base, 0, slen(base) - slen(ext))
+} => path_stem
+
+q'(p, new_ext) {
+    dir := path_dirname(p)
+    st := path_stem(p)
+    ext := new_ext
+    ? slen(ext) > 0 && substr(ext, 0, 1) != "." { ext = "." + ext }
+    ? dir == "." { ^ st + ext }
+    ^ path_join(dir, st + ext)
+} => path_with_ext

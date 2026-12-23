@@ -1,0 +1,75 @@
+;; benchmarks/bench.qo — Q'otro v1.3.0 Native Performance Benchmark Suite
+;; Run: ./qotro --jit benchmarks/bench.qo
+
+link "std/np.qo"
+link "std/df.qo"
+link "std/nn.qo"
+link "std/rich.qo"
+
+q'(n: int) : int {
+    s := 0
+    @ i <- 0..n {
+        s += (i * 3 + 1) % 97
+    }
+    ^ s
+} => jit_hot_loop
+
+q'(n: int) : int {
+    ? n <= 1 { ^ n }
+    ^ fib_rec(n - 1) + fib_rec(n - 2)
+} => fib_rec
+
+~>> rich_rule("Q'otro v1.3.0 Benchmark Suite", 64)
+rows := []
+
+;; 1. Tight integer loop (10,000,000 iterations) — Native JIT
+t0 := time_mono_ns()
+s_loop := jit_hot_loop(10000000)
+dt_loop := float(time_mono_ns() - t0) / 1000000.0
+mops := round((10.0 / (dt_loop / 1000.0)) * 10.0) / 10.0
+push(rows, ["JIT Loop (10M iters)", str(round(dt_loop * 10.0) / 10.0) + " ms", str(mops) + " M it/s"])
+
+;; 2. Recursive Fibonacci fib(32) — Native JIT
+t0 = time_mono_ns()
+f32 := fib_rec(32)
+dt_fib := float(time_mono_ns() - t0) / 1000000.0
+push(rows, ["JIT Recursive fib(32)", str(round(dt_fib * 10.0) / 10.0) + " ms", "val=" + str(f32)])
+
+;; 3. Matrix Multiply 128x128 — Native C Tensor Engine
+A := np_randn([128, 128])
+B := np_randn([128, 128])
+t0 = time_mono_ns()
+C := np_matmul(A, B)
+dt_mm := float(time_mono_ns() - t0) / 1000000.0
+flops := round(((2.0 * 128.0 * 128.0 * 128.0) / (dt_mm * 1000000.0)) * 100.0) / 100.0
+push(rows, ["Tensor MatMul 128x128", str(round(dt_mm * 10.0) / 10.0) + " ms", str(flops) + " GFLOPS"])
+
+;; 4. Linear System Solve 32x32 + FFT 1024
+M := np_add(np_randn([32, 32]), tensor_mul(np_eye(32), 10.0))
+rhs := np_randn([32])
+sig := np_randn([1024])
+t0 = time_mono_ns()
+sol := np_solve(M, rhs)
+spec := np_fft(sig)
+dt_sci := float(time_mono_ns() - t0) / 1000000.0
+push(rows, ["Solve 32x32 + FFT 1024", str(round(dt_sci * 10.0) / 10.0) + " ms", "dim=" + str(len(sol))])
+
+;; 5. Neural Network MLP [2, 6, 1] XOR Training (400 epochs, Adam)
+net := nn_mlp([2, 6, 1])
+X := np_array([[0, 0], [0, 1], [1, 0], [1, 1]])
+Y := np_array([[0], [1], [1], [0]])
+t0 = time_mono_ns()
+loss := nn_fit(net, X, Y, 400, 0.05)
+dt_nn := float(time_mono_ns() - t0) / 1000000.0
+push(rows, ["MLP XOR Train (400 ep)", str(round(dt_nn * 10.0) / 10.0) + " ms", "loss=" + str(round(loss * 10000.0) / 10000.0)])
+
+;; 6. Vision + QR Pipeline (128x128 resize -> Sobel edges -> QR -> PNG encode)
+t0 = time_mono_ns()
+im := img_new(128, 128, 0x204080FF)
+im2 := img_edges(img_blur(img_resize(im, 64, 64), 1))
+qr := img_qr("https://github.com/qetryz-q/qotro", 4)
+png := img_encode_png(qr)
+dt_cv := float(time_mono_ns() - t0) / 1000000.0
+push(rows, ["Vision + QR + PNG", str(round(dt_cv * 10.0) / 10.0) + " ms", str(len(png)) + " B PNG"])
+
+~>> rich_table(["Benchmark", "Time", "Metric"], rows)

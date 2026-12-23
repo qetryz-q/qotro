@@ -1,0 +1,53 @@
+;; std/tqdm.qo — Progress bars (tqdm) & Exponential-Backoff Retries (tenacity)
+
+;; Format a single-line progress bar string
+q'(cur, total, width = 24, label = "") {
+    ratio := 0.0
+    ? total > 0 { ratio = float(cur) / float(total) }
+    ? ratio < 0.0 { ratio = 0.0 }
+    ? ratio > 1.0 { ratio = 1.0 }
+    filled := int(round(ratio * float(width)))
+    bar := ""
+    @ i <- 0..width {
+        ? i < filled { bar = bar + "#" } ! { bar = bar + "-" }
+    }
+    pct := int(round(ratio * 100.0))
+    prefix := ""
+    ? slen(label) > 0 { prefix = label + " " }
+    ^ "${prefix}[${bar}] ${pct}% (${cur}/${total})"
+} => tqdm_bar
+
+;; Run fn(item, index) over items while invoking optional on_tick(bar_str)
+q'(items, fn, label = "", on_tick = nil) {
+    n := len(items)
+    out := []
+    @ i <- 0..n {
+        push(out, fn(items[i], i))
+        ? on_tick != nil {
+            on_tick(tqdm_bar(i + 1, n, 24, label))
+        }
+    }
+    ^ out
+} => tqdm_iter
+
+;; Tenacity-style retry with exponential backoff (delay_ms * 2^attempt)
+q'(fn, attempts = 3, delay_ms = 10) {
+    last_err := nil
+    wait := delay_ms
+    @ a <- 0..attempts {
+        ok := false
+        res := nil
+        guard {
+            res = fn(a)
+            ok = true
+        } trap e {
+            last_err = e
+        }
+        ? ok { ^ res }
+        ? a + 1 < attempts && wait > 0 {
+            sleep(wait)
+            wait = wait * 2
+        }
+    }
+    fault "retry_call failed after ${attempts} attempts: ${last_err}"
+} => retry_call

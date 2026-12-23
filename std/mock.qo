@@ -1,0 +1,72 @@
+;; std/mock.qo — Freezegun-style time freezing & Responses-style HTTP mocking for tests
+
+;; --- Time Freezing (Freezegun) ---
+_mock_time_frozen := false
+_mock_time_ms := 0
+
+q'(ts_ms) {
+    _mock_time_frozen = true
+    _mock_time_ms = int(ts_ms)
+} => freeze_time
+
+q'() {
+    _mock_time_frozen = false
+} => unfreeze_time
+
+q'(delta_ms) {
+    ? _mock_time_frozen {
+        _mock_time_ms = _mock_time_ms + int(delta_ms)
+    }
+    ^ _mock_time_ms
+} => tick_time
+
+q'() {
+    ? _mock_time_frozen { ^ _mock_time_ms }
+    ^ time_unix_ms()
+} => mock_now_ms
+
+q'() => mock_now_ms() / 1000 => mock_now_unix
+
+;; --- HTTP Mocking (Responses) ---
+_mock_http_routes := []
+_mock_http_log := []
+
+q'() {
+    _mock_http_routes = []
+    _mock_http_log = []
+} => mock_http_reset
+
+q'(method, url_pattern, status = 200, body = "", headers = nil) {
+    hdr := headers
+    ? hdr == nil { hdr = {} }
+    push(_mock_http_routes, {
+        "method": upper(method),
+        "url": url_pattern,
+        "status": status,
+        "body": body,
+        "headers": hdr
+    })
+} => mock_http_add
+
+q'(method, url, body = "") {
+    m := upper(method)
+    push(_mock_http_log, { "method": m, "url": url, "body": body })
+    @ r <- _mock_http_routes {
+        ? (r["method"] == m || r["method"] == "*") && contains(url, r["url"]) {
+            ^ {
+                "status": r["status"],
+                "body": r["body"],
+                "headers": r["headers"],
+                "ok": r["status"] >= 200 && r["status"] < 300
+            }
+        }
+    }
+    ^ {
+        "status": 404,
+        "body": "Mock route not found: ${m} ${url}",
+        "headers": {},
+        "ok": false
+    }
+} => mock_http_request
+
+q'() => _mock_http_log => mock_http_calls

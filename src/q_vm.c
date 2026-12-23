@@ -1055,6 +1055,9 @@ static void q_vm_init(QVM *vm) {
     q_register_sys_builtins(vm);
     q_register_zip_builtins(vm);
     q_register_media_builtins(vm);
+    q_register_tensor_builtins(vm);
+    q_register_cv_builtins(vm);
+    q_def_bi(vm, "fmt_code", qbi_fmt_code, 1);
 }
 
 static void q_vm_free(QVM *vm) {

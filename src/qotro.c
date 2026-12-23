@@ -1,4 +1,4 @@
-/* Q'otro v1.2.0 — Standalone Programming Language (Unity Build Entrypoint) */
+/* Q'otro v1.3.0 — Standalone Programming Language (Unity Build Entrypoint) */
 
 #include "q_common.h"
 #include "q_gc.c"
@@ -16,9 +16,12 @@
 #include "q_sys.c"
 #include "q_zip.c"
 #include "q_media.c"
+#include "q_cv.c"
+#include "q_tensor.c"
 #include "q_bundle.c"
 #include "q_lsp.c"
 #include "q_pkg.c"
+#include "q_fmt.c"
 
 static int q_exec_source(QVM *vm, const char *path, const char *src_buf, size_t len, int compile_only) {
     int fid = q_register_source(vm, path, src_buf, len);
@@ -214,6 +217,9 @@ int main(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "pkg")) {
         return q_cmd_pkg(argc, argv);
     }
+    if (argc >= 2 && !strcmp(argv[1], "fmt")) {
+        return q_cmd_fmt(argc, argv);
+    }
     if (argc >= 2 && (!strcmp(argv[1], "--version") || !strcmp(argv[1], "-v"))) {
 #if defined(__aarch64__)
         printf("Q'otro %s (aarch64 JIT)\n", QOTRO_VERSION);
@@ -248,7 +254,7 @@ int main(int argc, char **argv) {
     }
     if (!path) {
         if (argc == 1) return q_run_repl(use_jit);
-        fprintf(stderr, "Usage: %s [--vm|--jit] <file.qo> [args...] | check <file.qo> | profile <file.qo> | build <file.qo> [-o out] [--asset f] | pkg <init|add|install|list|remove> | lsp | --repl | update | --version\n", argv[0]);
+        fprintf(stderr, "Usage: %s [--vm|--jit] <file.qo> [args...] | check <file.qo> | profile <file.qo> | build <file.qo> [-o out] [--asset f] | pkg <init|add|install|list|remove> | fmt [--check] <file.qo> | lsp | --repl | update | --version\n", argv[0]);
         return 1;
     }
 

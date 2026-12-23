@@ -1,0 +1,213 @@
+;; std/scrape.qo — Scrapy / BeautifulSoup-style HTML Parser, CSS-lite Selector & Scraper
+
+q'(s) {
+    out := replace(s, "&amp;", "&")
+    out = replace(out, "&lt;", "<")
+    out = replace(out, "&gt;", ">")
+    out = replace(out, "&quot;", "\"")
+    out = replace(out, "&#39;", "'")
+    out = replace(out, "&nbsp;", " ")
+    ^ out
+} => html_unescape
+
+;; Strip all HTML tags and return clean unescaped text
+q'(html) {
+    out := ""
+    in_tag := false
+    i := 0
+    n := slen(html)
+    @ i < n {
+        ch := substr(html, i, 1)
+        ? ch == "<" { in_tag = true; i += 1; skip }
+        ? ch == ">" { in_tag = false; i += 1; skip }
+        ? !in_tag { out = out + ch }
+        i += 1
+    }
+    ^ trim(html_unescape(out))
+} => html_strip_tags
+
+;; Parse HTML tag attributes string into a map: `href="x" class="a b"` -> { "href": "x", "class": "a b" }
+q'(attr_str) {
+    attrs := {}
+    s := trim(attr_str)
+    i := 0
+    n := slen(s)
+    @ i < n {
+        @ i < n && (substr(s, i, 1) == " " || substr(s, i, 1) == "\t" || substr(s, i, 1) == "\n" || substr(s, i, 1) == "/") { i += 1 }
+        ? i >= n { stop }
+        kstart := i
+        @ i < n && substr(s, i, 1) != "=" && substr(s, i, 1) != " " && substr(s, i, 1) != "\t" { i += 1 }
+        key := lower(substr(s, kstart, i - kstart))
+        @ i < n && substr(s, i, 1) == " " { i += 1 }
+        ? i < n && substr(s, i, 1) == "=" {
+            i += 1
+            @ i < n && substr(s, i, 1) == " " { i += 1 }
+            val := ""
+            ? i < n && (substr(s, i, 1) == "\"" || substr(s, i, 1) == "'") {
+                qch := substr(s, i, 1)
+                i += 1
+                vstart := i
+                @ i < n && substr(s, i, 1) != qch { i += 1 }
+                val = substr(s, vstart, i - vstart)
+                ? i < n { i += 1 }
+            } ! {
+                vstart := i
+                @ i < n && substr(s, i, 1) != " " && substr(s, i, 1) != "\t" { i += 1 }
+                val = substr(s, vstart, i - vstart)
+            }
+            ? slen(key) > 0 { attrs[key] = html_unescape(val) }
+        } ! {
+            ? slen(key) > 0 { attrs[key] = "true" }
+        }
+    }
+    ^ attrs
+} => _html_parse_attrs
+
+;; Find all elements matching a given tag name (case-insensitive, supports self-closing & paired tags)
+q'(html, tag_name) {
+    want := lower(tag_name)
+    low := lower(html)
+    n := slen(html)
+    out := []
+    i := 0
+    @ i < n {
+        lt := index_of(substr(low, i, n - i), "<" + want)
+        ? lt < 0 { stop }
+        pos := i + lt
+        after := pos + 1 + slen(want)
+        ? after < n {
+            nc := substr(low, after, 1)
+            ? nc != " " && nc != ">" && nc != "/" && nc != "\t" && nc != "\n" {
+                i = after
+                skip
+            }
+        }
+        gt_rel := index_of(substr(html, pos, n - pos), ">")
+        ? gt_rel < 0 { stop }
+        gt := pos + gt_rel
+        open_inner := substr(html, after, gt - after)
+        self_close := slen(open_inner) > 0 && substr(trim(open_inner), slen(trim(open_inner)) - 1, 1) == "/"
+        attrs := _html_parse_attrs(open_inner)
+
+        ? self_close || want == "meta" || want == "img" || want == "br" || want == "hr" || want == "input" || want == "link" {
+            push(out, { "tag": want, "attrs": attrs, "text": "", "html": "" })
+            i = gt + 1
+            skip
+        }
+
+        close_tok := "</" + want + ">"
+        c_rel := index_of(substr(low, gt + 1, n - (gt + 1)), close_tok)
+        ? c_rel < 0 {
+            inner := substr(html, gt + 1, n - (gt + 1))
+            push(out, { "tag": want, "attrs": attrs, "text": html_strip_tags(inner), "html": inner })
+            stop
+        }
+        inner := substr(html, gt + 1, c_rel)
+        push(out, { "tag": want, "attrs": attrs, "text": html_strip_tags(inner), "html": inner })
+        i = gt + 1 + c_rel + slen(close_tok)
+    }
+    ^ out
+} => html_find_tags
+
+;; Check if a space-separated class attribute contains target class
+q'(cls_str, target) {
+    ? cls_str == nil { ^ false }
+    parts := split(trim(cls_str), " ")
+    @ p <- parts {
+        ? trim(p) == target { ^ true }
+    }
+    ^ false
+} => _html_has_class
+
+;; Find all elements in HTML matching a simple CSS selector: `tag`, `.class`, `#id`, `tag.class`, `tag#id`
+q'(html, selector) {
+    sel := trim(selector)
+    tag := ""
+    cls := ""
+    id_val := ""
+
+    dot := index_of(sel, ".")
+    hsh := index_of(sel, "#")
+    ? dot >= 0 {
+        tag = substr(sel, 0, dot)
+        cls = substr(sel, dot + 1, slen(sel) - dot - 1)
+    } ?! hsh >= 0 {
+        tag = substr(sel, 0, hsh)
+        id_val = substr(sel, hsh + 1, slen(sel) - hsh - 1)
+    } ! {
+        tag = sel
+    }
+
+    ? slen(tag) > 0 {
+        elems := html_find_tags(html, tag)
+        ? slen(cls) == 0 && slen(id_val) == 0 { ^ elems }
+        out := []
+        @ el <- elems {
+            at := el["attrs"]
+            ok := true
+            ? slen(cls) > 0 && !_html_has_class(mget(at, "class"), cls) { ok = false }
+            ? slen(id_val) > 0 && mget(at, "id") != id_val { ok = false }
+            ? ok { push(out, el) }
+        }
+        ^ out
+    }
+
+    ;; Wildcard tag (.class or #id): scan common container/content tags
+    tags := ["div", "span", "p", "a", "li", "h1", "h2", "h3", "section", "article", "td", "th", "button"]
+    out := []
+    @ t <- tags {
+        elems := html_find_tags(html, t)
+        @ el <- elems {
+            at := el["attrs"]
+            ok := true
+            ? slen(cls) > 0 && !_html_has_class(mget(at, "class"), cls) { ok = false }
+            ? slen(id_val) > 0 && mget(at, "id") != id_val { ok = false }
+            ? ok { push(out, el) }
+        }
+    }
+    ^ out
+} => html_select
+
+;; Extract all hyperlinks [{ "href": "...", "text": "..." }, ...]
+q'(html) {
+    tags := html_find_tags(html, "a")
+    out := []
+    @ el <- tags {
+        href := mget(el["attrs"], "href")
+        ? href != nil {
+            push(out, { "href": href, "text": el["text"] })
+        }
+    }
+    ^ out
+} => html_links
+
+;; Extract page <title> and <meta> tags
+q'(html) {
+    titles := html_find_tags(html, "title")
+    title := ""
+    ? len(titles) > 0 { title = titles[0]["text"] }
+    metas := {}
+    @ m <- html_find_tags(html, "meta") {
+        at := m["attrs"]
+        k := mget(at, "name")
+        ? k == nil { k = mget(at, "property") }
+        v := mget(at, "content")
+        ? k != nil && v != nil { metas[k] = v }
+    }
+    ^ { "title": title, "meta": metas }
+} => html_meta
+
+;; Fetch a URL and return parsed summary { status, title, meta, links, html }
+q'(url) {
+    r := http_req("GET", url, "", {})
+    bd := mget(r, "body")
+    ? bd == nil { bd = "" }
+    mt := html_meta(bd)
+    ^ {
+        "status": mget(r, "status"),
+        "title": mt["title"],
+        "meta": mt["meta"],
+        "links": html_links(bd),
+        "html": bd
+    }
+} => scrape_page

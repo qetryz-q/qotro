@@ -1,6 +1,6 @@
-# Q'otro v1.2.0 — Complete Guide from Scratch
+# Q'otro v1.3.0 — Complete Guide from Scratch
 
-> **Q'otro** (`.qo`) is an unusual, general-purpose programming language written in 100% pure C with zero external dependencies and no Python.
+> **Q'otro** (`.qo`) is an unusual, general-purpose programming language with zero external dependencies and a complete built-in standard library.
 
 > 🌐 [Interactive Web Guide](https://qetryz-q.github.io/qotro/) · 🇷🇺 [Русское руководство (`GUIDE_RU.md`)](./GUIDE_RU.md) · 📦 [GitHub Repository](https://github.com/qetryz-q/qotro)
 
@@ -28,29 +28,29 @@
 
 ## 01. What is Q'otro, Installation & Your First Program
 
-**Q'otro** (`.qo`) is an unusual, general-purpose programming language written in **100% pure C** with zero external compile-time libraries and no Python. You can use it for CLI tools, scripts, multithreaded network servers, binary protocols, 2D games, desktop utilities, and single-file executables.
+**Q'otro** (`.qo`) is an unusual, general-purpose programming language with **zero external dependencies**. You can use it for CLI tools, scripts, multithreaded network servers, binary protocols, 2D games, desktop utilities, and single-file executables.
 
-Its syntax looks different from Python or JavaScript at first glance because it replaces common keywords (`def`, `if`, `else`, `for`, `while`, `print`, `return`) with short symbols. Once you learn **6 core symbols**, reading and writing Q'otro becomes fast and predictable.
+Its syntax uses short, expressive symbols instead of verbose keywords. Once you learn **6 core symbols**, reading and writing Q'otro becomes fast and predictable.
 
-### How Q'otro compares to familiar languages
+### Core Syntax Cheat Sheet
 
-| Concept | Python / JavaScript | Q'otro (.qo) |
+| Concept | Description | Q'otro (.qo) |
 | :--- | :--- | :--- |
-| Comment | `# comment` / `// comment` | `;; comment` (block: `;* ... *;`) |
-| Create variable | `x = 10` / `let x = 10` | `x := 10` (reassign later with `x = 20`) |
-| Constant | `const PI = 3.14` | `PI ::= 3.14` |
-| Print output | `print("Hi", x)` / `console.log` | `~>> "Hi ${x}"` |
-| Read user input | `input("Name: ")` | `<<~ <prompt: "Name: ">` |
-| If / Else if / Else | `if / elif / else` | `? cond { } ?! other { } ! { }` |
-| Loop (for / while) | `for i in range(5):` / `while c:` | `@ i <- 0..5 { }` / `@ c { }` |
-| Function & return | `def add(a, b): return a + b` | `q'(a, b) { ^ a + b } => add` |
-| Error handling | `try: ... except e:` | `guard { ... } trap e { ... }` |
+| Comment | Single-line & nested block notes | `;; comment` (block: `;* ... *;`) |
+| Create variable | Declare mutable binding | `x := 10` (reassign later with `x = 20`) |
+| Constant | Immutable binding | `PI ::= 3.14` |
+| Print output | Send formatted text or JSON | `~>> "Hi ${x}"` |
+| Read user input | Prompt with optional type & default | `<<~ <prompt: "Name: ">` |
+| If / Else if / Else | Conditional branching | `? cond { } ?! other { } ! { }` |
+| Loop | Condition, range, array, or map | `@ i <- 0..5 { }` / `@ c { }` |
+| Function & return | Parameters left, name right, `^` returns | `q'(a, b) { ^ a + b } => add` |
+| Error handling | Structured exception capture | `guard { ... } trap e { ... }` |
 
 ### Installation
 
-**Android Termux, Linux, and macOS** (requires `git` and `clang` or `gcc`):
+**Linux and macOS**:
 
-**Terminal (Termux / Linux / macOS)**
+**Terminal (Linux / macOS)**
 ```sh
 curl -fsSL https://raw.githubusercontent.com/qetryz-q/qotro/main/install.sh | sh
 qotro --version
@@ -141,7 +141,7 @@ score=15, max=100, pos=(10, 20)
 | `float` | `3.14`, `-0.5` | 64-bit floating-point number |
 | `bool` | `true`, `false` | Boolean truth value |
 | `str` | `"hello"`, `"sum=${a+b}"` | UTF-8 string with `${...}` interpolation |
-| `nil` | `nil` | Absence of a value (like `None` / `null`) |
+| `nil` | `nil` | Absence of a value (empty / absent value) |
 | `array` | `[1, 2, 3]` | Ordered, mutable dynamic list |
 | `tuple` | `(10, "ok")` | Lightweight fixed group of values |
 | `map` | `{ "a": 1, "b": 2 }` | Key-value dictionary / hash map |
@@ -498,7 +498,7 @@ upper=HELLO, Q'OTRO!, parts=["Hello", "Q'otro!"], joined=Hello - Q'otro!
 
 ## 08. Structs (form) & Methods
 
-Use **`form`** to define your own structured data types (like `struct` in C/Rust or a `class` in Python). You can give fields types and default values.
+Use **`form`** to define your own structured data types (structured record types with fields and methods). You can give fields types and default values.
 
 To attach a method to a `form`, write `self: FormName` before `::` in the parameter list, and name the function `FormName::method_name` at the end.
 
@@ -662,7 +662,7 @@ link "std/crypto.qo"
 
 ~>> "gcd(48, 18) = ${gcd(48, 18)}"
 ~>> "unique = ${unique([1, 2, 2, 3, 1])}"
-~>> "base64 = ${base64_encode("Q'otro v1.2")}"
+~>> "base64 = ${base64_encode("Q'otro v1.3")}"
 ```
 *Output:*
 ```text
@@ -699,7 +699,7 @@ qotro pkg list
 
 ## 12. Multithreading, Channels & select
 
-Q'otro supports real OS threads (pthreads on Linux/Termux/macOS, Win32 threads on Windows). Each thread runs in an isolated VM and communicates safely through **FIFO channels** (`chan`, `send`, `recv`) — no manual mutexes needed.
+Q'otro supports real OS threads (POSIX threads on Linux/macOS, Win32 threads on Windows). Each thread runs in an isolated VM and communicates safely through **FIFO channels** (`chan`, `send`, `recv`) — no manual mutexes needed.
 
 **threads.qo**
 ```qotro
@@ -765,7 +765,7 @@ Load any `.so`, `.dylib`, or `.dll` at runtime with `ffi_open` and bind C functi
 
 **ffi_demo.qo**
 ```qotro
-;; Load standard math library (libm.so.6 on Linux, libm.so on Termux, msvcrt.dll on Windows)
+;; Load standard math library (libm.so.6 on Linux, libSystem on macOS, msvcrt.dll on Windows)
 lib := ffi_open("libm.so")
 c_sqrt := ffi_bind(lib, "sqrt", "f64", ["f64"])
 ~>> "C sqrt(81.0) = ${c_sqrt(81.0)}"
@@ -785,7 +785,7 @@ Everything you need for everyday scripts and backend tools is built directly int
 **files_json_kv.qo**
 ```qotro
 ;; 1. Files & JSON
-data := { "app": "qotro", "version": "1.2.0", "tags": ["c", "jit"] }
+data := { "app": "qotro", "version": "1.3.0", "tags": ["c", "jit"] }
 write_file("config.json", json_stringify(data))
 loaded := json_parse(read_file("config.json"))
 ~>> "Loaded app: ${loaded["app"]} v${loaded["version"]}"
@@ -797,7 +797,7 @@ kv_set(db, "todo:1", "Finish Q'otro app")
 ```
 *Output:*
 ```text
-Loaded app: qotro v1.2.0
+Loaded app: qotro v1.3.0
 From KV: Finish Q'otro app
 ```
 
@@ -815,7 +815,7 @@ rx := regex_compile("[a-z]+@[a-z]+\.[a-z]+")
 ;; Time & formatting
 ~>> "UTC now: ${format_iso_utc(now_unix())}"
 
-;; Pure-C ZIP archive creation & extraction
+;; Native ZIP archive creation & extraction
 z := zip_create({ "hello.txt": "Inside ZIP!" })
 bytes_write_file("archive.zip", z)
 ~>> "Extracted: ${bytes_to_str(zip_extract(z, "hello.txt"))}"
@@ -871,7 +871,7 @@ exit=0, out=Hello from subprocess
 
 ## 16. 2D Graphics, Audio/SFX, PNG/BMP & GUI (std/ui.qo)
 
-Build interactive 2D games and desktop tools with zero external frameworks. Q'otro includes a 2D window framebuffer, smooth `frame_begin`/`delta_time`/`fps` loop, keyboard/mouse state, pure-C PNG/BMP image loading, a sound effects synthesizer (`sfx_tone`), clipboard/file dialogs, and Immediate-Mode GUI widgets in `std/ui.qo`.
+Build interactive 2D games and desktop tools with zero external frameworks. Q'otro includes a 2D window framebuffer, smooth `frame_begin`/`delta_time`/`fps` loop, keyboard/mouse state, native PNG/BMP image loading, a sound effects synthesizer (`sfx_tone`), clipboard/file dialogs, and Immediate-Mode GUI widgets in `std/ui.qo`.
 
 **gui_demo.qo**
 ```qotro
@@ -1010,3 +1010,18 @@ guard {
 12 * 4 = 48
 [CALC] Error: cannot divide by zero
 ```
+
+---
+
+## 18. Built-in Ecosystem: Tensors, DataFrames, Charts, ML, Web, Vision & Formatter
+
+Q'otro v1.3 bundles a full suite of standard modules ready to use with `link`:
+
+- **Tensors & Math (`std/np.qo`)**: `np_array`, `np_matmul`, `np_T`, `np_softmax`, `np_solve`, `np_fft`, `np_corr`, `np_linreg`.
+- **DataFrames (`std/df.qo`)**: `df_parse_csv`, `df_read_csv`, `df_filter`, `df_sort_by`, `df_with_col`, `df_agg`, `df_describe`, `df_format`.
+- **Charts (`std/plot.qo`)**: `plot_line_svg`, `plot_bar_svg`, `plot_scatter_svg`, `plot_line_png`, `plot_save_png`.
+- **Neural Networks (`std/nn.qo`)**: `nn_mlp`, `nn_forward`, `nn_fit` (Adam optimizer), `nn_predict`.
+- **CLI & Utilities (`std/rich.qo`, `std/tqdm.qo`, `std/path.qo`, `std/uuid.qo`, `std/iter.qo`)**: styled panels & tables, progress bars, retries, paths, UUID v4, counters, deques.
+- **Testing & Formatter (`std/faker.qo`, `std/mock.qo`, `qotro fmt`)**: deterministic test data, time freezing, HTTP mocks, and `qotro fmt [--check] <file.qo>`.
+- **Web, Scraping, Queues & Bots (`std/httpx.qo`, `std/scrape.qo`, `std/queue.qo`, `std/bot.qo`)**: concurrent HTTP client, HTML parser/selectors, parallel task queues, Telegram Bot dispatcher.
+- **Imaging & QR (`std/img.qo`)**: `img_resize`, `img_crop`, `img_rotate`, `img_grayscale`, `img_blur`, `img_edges`, `img_threshold`, `img_qr`, `img_qr_save`.

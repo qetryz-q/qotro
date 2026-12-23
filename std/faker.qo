@@ -1,0 +1,83 @@
+;; std/faker.qo — Faker-style deterministic synthetic test data generator
+
+_faker_rng := 424242
+
+q'(seed) {
+    _faker_rng = abs(seed) % 2147483647
+    ? _faker_rng == 0 { _faker_rng = 1 }
+} => faker_seed
+
+q'() {
+    _faker_rng = (_faker_rng * 1103515245 + 12345) % 2147483647
+    ^ _faker_rng
+} => _faker_next
+
+q'(lo, hi) {
+    ? hi <= lo { ^ lo }
+    ^ lo + (_faker_next() % (hi - lo + 1))
+} => fake_int
+
+q'(arr) => arr[_faker_next() % len(arr)] => fake_choice
+
+_FAKE_FIRST := ["Alex", "Elena", "Marcus", "Sofia", "Liam", "Nadia", "Omar", "Chloe", "Ivan", "Maya", "Lucas", "Aria"]
+_FAKE_LAST := ["Petrov", "Miller", "Kowalski", "Tanaka", "Silva", "Weber", "Novak", "Brooks", "Chen", "Rossi", "Diaz", "Sato"]
+_FAKE_CITIES := ["Berlin", "Tokyo", "Toronto", "Prague", "Lisbon", "Seoul", "Austin", "Vienna", "Warsaw", "Helsinki"]
+_FAKE_COUNTRIES := ["Germany", "Japan", "Canada", "Czechia", "Portugal", "South Korea", "USA", "Austria", "Poland", "Finland"]
+_FAKE_DOMAINS := ["example.com", "mail.test", "acme.dev", "demo.org", "sample.io"]
+_FAKE_WORDS := ["fast", "native", "stream", "tensor", "signal", "module", "packet", "cache", "graph", "kernel", "query", "vector", "cluster", "bridge", "worker", "frame"]
+
+q'() => fake_choice(_FAKE_FIRST) + " " + fake_choice(_FAKE_LAST) => fake_name
+
+q'() {
+    f := lower(fake_choice(_FAKE_FIRST))
+    l := lower(fake_choice(_FAKE_LAST))
+    num := fake_int(10, 999)
+    ^ "${f}_${l}${num}"
+} => fake_username
+
+q'() => fake_username() + "@" + fake_choice(_FAKE_DOMAINS) => fake_email
+
+q'() => fake_choice(_FAKE_CITIES) => fake_city
+q'() => fake_choice(_FAKE_COUNTRIES) => fake_country
+
+q'() {
+    a := fake_int(200, 999)
+    b := fake_int(100, 999)
+    c := fake_int(1000, 9999)
+    ^ "+1-${a}-${b}-${c}"
+} => fake_phone
+
+q'() {
+    ^ "${fake_int(10, 223)}.${fake_int(0, 255)}.${fake_int(0, 255)}.${fake_int(1, 254)}"
+} => fake_ipv4
+
+q'() {
+    y := fake_int(2018, 2026)
+    m := fake_int(1, 12)
+    d := fake_int(1, 28)
+    ms := str(m)
+    ? m < 10 { ms = "0" + ms }
+    ds := str(d)
+    ? d < 10 { ds = "0" + ds }
+    ^ "${y}-${ms}-${ds}"
+} => fake_date
+
+q'(words = 6) {
+    out := []
+    @ _ <- 0..words { push(out, fake_choice(_FAKE_WORDS)) }
+    ^ join(out, " ") + "."
+} => fake_sentence
+
+q'() {
+    nm := fake_name()
+    ^ {
+        "name": nm,
+        "username": fake_username(),
+        "email": fake_email(),
+        "city": fake_city(),
+        "country": fake_country(),
+        "phone": fake_phone(),
+        "ip": fake_ipv4(),
+        "joined": fake_date()
+    }
+} => fake_user

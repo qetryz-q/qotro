@@ -1,0 +1,125 @@
+;; std/queue.qo — Celery-style Background Task Queue & Parallel Worker Pool
+
+form TaskQueue {
+    handlers,
+    tasks,
+    next_id
+}
+
+q'() => TaskQueue({}, [], 1) => queue_new
+
+;; Register a named task handler: fn(payload) -> result
+q'(q, name, handler) {
+    q.handlers[name] = handler
+    ^ q
+} => queue_register
+
+;; Enqueue a task and return its task ID
+q'(q, name, payload = nil, max_retries = 0) {
+    tid := q.next_id
+    q.next_id = tid + 1
+    push(q.tasks, {
+        "id": tid,
+        "name": name,
+        "payload": payload,
+        "status": "pending",
+        "result": nil,
+        "error": nil,
+        "attempts": 0,
+        "max_retries": max_retries
+    })
+    ^ tid
+} => queue_enqueue
+
+q'(q, tid) {
+    @ t <- q.tasks {
+        ? t["id"] == tid { ^ t }
+    }
+    ^ nil
+} => queue_get
+
+;; Execute a single task dict with retry support
+q'(handlers, task) {
+    nm := task["name"]
+    ? !mhas(handlers, nm) {
+        task["status"] = "failed"
+        task["error"] = "Unknown task handler: " + nm
+        ^ task
+    }
+    fn := handlers[nm]
+    limit := task["max_retries"] + 1
+    @ _ <- 0..limit {
+        task["attempts"] = task["attempts"] + 1
+        ok := false
+        res := nil
+        err := nil
+        guard {
+            res = fn(task["payload"])
+            ok = true
+        } trap e {
+            err = str(e)
+        }
+        ? ok {
+            task["status"] = "done"
+            task["result"] = res
+            task["error"] = nil
+            ^ task
+        }
+        task["error"] = err
+    }
+    task["status"] = "failed"
+    ^ task
+} => _queue_exec_task
+
+;; Run the next pending task synchronously
+q'(q) {
+    @ t <- q.tasks {
+        ? t["status"] == "pending" {
+            ^ _queue_exec_task(q.handlers, t)
+        }
+    }
+    ^ nil
+} => queue_run_one
+
+;; Drain all pending tasks synchronously
+q'(q) {
+    ran := 0
+    @ t <- q.tasks {
+        ? t["status"] == "pending" {
+            _queue_exec_task(q.handlers, t)
+            ran += 1
+        }
+    }
+    ^ ran
+} => queue_run_all
+
+;; Run all pending tasks in parallel using Q'otro OS threads (go / await)
+q'(q) {
+    handles := []
+    pending_idx := []
+    @ i <- 0..len(q.tasks) {
+        t := q.tasks[i]
+        ? t["status"] == "pending" {
+            h := go(_queue_exec_task, q.handlers, t)
+            push(handles, h)
+            push(pending_idx, i)
+        }
+    }
+    @ k <- 0..len(handles) {
+        done_task := await(handles[k])
+        q.tasks[pending_idx[k]] = done_task
+    }
+    ^ len(handles)
+} => queue_run_parallel
+
+;; Return summary counts: { pending, done, failed, total }
+q'(q) {
+    p := 0; d := 0; f := 0
+    @ t <- q.tasks {
+        st := t["status"]
+        ? st == "pending" { p += 1 }
+        ?! st == "done" { d += 1 }
+        ?! st == "failed" { f += 1 }
+    }
+    ^ { "pending": p, "done": d, "failed": f, "total": len(q.tasks) }
+} => queue_stats

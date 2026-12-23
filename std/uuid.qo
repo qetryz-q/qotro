@@ -1,0 +1,46 @@
+;; std/uuid.qo — RFC 4122 UUID v4 generation & validation in pure Q'otro
+
+_uuid_state := 0
+
+q'() {
+    ? _uuid_state == 0 {
+        _uuid_state = abs(time_mono_ns()) % 2147483647
+        ? _uuid_state == 0 { _uuid_state = 123456789 }
+    }
+    ;; Linear congruential step (64-bit safe positive modulo)
+    _uuid_state = (_uuid_state * 1103515245 + 12345) % 2147483647
+    ^ _uuid_state
+} => _uuid_next
+
+q'(n) {
+    hex := "0123456789abcdef"
+    out := ""
+    @ _ <- 0..n {
+        v := _uuid_next() % 16
+        out = out + substr(hex, v, 1)
+    }
+    ^ out
+} => _uuid_hex
+
+;; Generate an RFC 4122 version 4 UUID string: xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx
+q'() {
+    variants := "89ab"
+    vch := substr(variants, _uuid_next() % 4, 1)
+    ^ _uuid_hex(8) + "-" + _uuid_hex(4) + "-4" + _uuid_hex(3) + "-" + vch + _uuid_hex(3) + "-" + _uuid_hex(12)
+} => uuid4
+
+;; Validate canonical 36-char hyphenated UUID string
+q'(s) {
+    ? typeof(s) != "str" || slen(s) != 36 { ^ false }
+    t := lower(s)
+    @ i <- 0..36 {
+        ch := substr(t, i, 1)
+        ? i == 8 || i == 13 || i == 18 || i == 23 {
+            ? ch != "-" { ^ false }
+            skip
+        }
+        is_d := (ch >= "0" && ch <= "9") || (ch >= "a" && ch <= "f")
+        ? !is_d { ^ false }
+    }
+    ^ true
+} => uuid_is_valid
