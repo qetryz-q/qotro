@@ -10,7 +10,9 @@
   --bg:#0b0b0c;--panel:#141416;--panel2:#1c1c1f;--panel3:#26262a;--border:#34343a;--border-strong:#52525b;
   --text:#f4f4f5;--muted:#a1a1aa;--primary:#ffffff;--on-primary:#111113;--tonal:#27272a;--on-tonal:#f4f4f5;
 }
-*{box-sizing:border-box}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--border-strong);outline-offset:2px}
 html,body{margin:0;padding:0;width:100%;max-width:100%;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,sans-serif}
 body{height:100vh;height:100dvh;display:flex;flex-direction:column}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--border);flex-shrink:0;width:100%}
@@ -20,6 +22,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;b
 button,select,input{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--border);border-radius:9999px;padding:5px 12px;max-width:100%}
 button{cursor:pointer;font-weight:650;transition:.12s}
 button:hover,select:hover{border-color:var(--border-strong);background:var(--panel3)}
+button:active,.btn-guide:active{transform:scale(0.95);border-radius:14px}
 .btn-run{background:var(--primary);border-color:var(--primary);color:var(--on-primary);padding:5px 16px}
 .btn-run:hover{background:#e4e4e7;border-color:#e4e4e7;color:var(--on-primary)}
 .btn-cmp{background:var(--tonal);border-color:var(--border-strong);color:var(--on-tonal)}
