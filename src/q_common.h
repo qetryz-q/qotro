@@ -92,7 +92,7 @@ static inline void q_cond_destroy(q_cond_t *c) { pthread_cond_destroy(c); }
 #include <setjmp.h>
 #include <errno.h>
 
-#define QOTRO_VERSION "1.3.0"
+#define QOTRO_VERSION "1.4.0"
 
 /* ===== VALUE REPRESENTATION (16-BYTE TAGGED QVal) ===== */
 
@@ -312,6 +312,9 @@ typedef struct {
     uint8_t  tomb;
 } QMapOrderEntry;
 
+_Static_assert(sizeof(QMapOrderEntry) == 32, "QMapOrderEntry must be 32 bytes");
+_Static_assert(offsetof(QMapOrderEntry, val) == 8, "QMapOrderEntry.val offset must be 8");
+
 typedef struct {
     QObj            obj;
     int64_t         len;
@@ -319,6 +322,7 @@ typedef struct {
     QMapOrderEntry *entries;   /* insertion-ordered entries */
     int64_t         bcap;      /* power-of-2 bucket table size (0 when empty) */
     int64_t        *buckets;   /* -1 empty, -2 tombstone, >=0 index into entries */
+    uint64_t        version;   /* bumped on entries realloc/compact/delete for global IC */
 } QObjMap;
 
 typedef struct {
@@ -389,6 +393,19 @@ typedef struct {
     uint16_t index;
 } QUpvalDesc;
 
+typedef struct {
+    uint64_t version;
+    int64_t  entry_idx;
+} QGlobalIC;
+
+typedef struct {
+    QObjFormDef *def;
+    int          slot;
+    uint8_t      type_tag;
+} QFieldIC;
+
+_Static_assert(sizeof(QGlobalIC) == 16, "QGlobalIC must be 16 bytes");
+
 typedef struct QObjProto QObjProto;
 struct QObjProto {
     QObj       obj;
@@ -422,11 +439,20 @@ struct QObjProto {
     int         child_len;
     int         child_cap;
 
+    /* Inline caches (per bytecode pc, lazily allocated) */
+    QGlobalIC *global_ics;
+    QFieldIC  *field_ics;
+
     /* Native JIT cache (ARM64 / x86-64) & profiler counters */
     void      *jit_code;
     size_t     jit_size;
     int        jit_failed;
     int        jit_calls;
+    uint8_t    has_loop;
+    uint8_t    has_try;
+    uint8_t    fast_call;
+    uint8_t    fast_param_tags[4];
+    uint8_t    fast_ret_tag;
     uint64_t   prof_calls;
     uint64_t   prof_total_ns;
     uint64_t   prof_self_ns;
@@ -538,6 +564,7 @@ typedef enum {
     QOP_MATCH_RANGE,       /* pops range, peeks subject -> pushes bool */
     QOP_CHECK_DEFAULT,     /* param_slot, jump_if_present (for argc < arity) */
     QOP_SAFEPOINT,         /* GC safepoint */
+    QOP_RANGE_BOUNDS,      /* validate & coerce top 2 stack slots (start, end) to int64 */
     QOP_HALT
 } QOp;
 
@@ -577,6 +604,8 @@ typedef struct {
     QVal        *locals;
     int          is_jit;
 } QFrame;
+
+_Static_assert(sizeof(QFrame) == 32, "QFrame must be 32 bytes");
 
 typedef struct {
     int32_t  *catch_ip;     /* VM bytecode target (when catch_jit == NULL) */

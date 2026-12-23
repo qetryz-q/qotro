@@ -1,4 +1,4 @@
-# Q'otro v1.3.0 — Complete Guide from Scratch
+# Q'otro v1.4.0 — Complete Guide from Scratch
 
 > **Q'otro** (`.qo`) is an unusual, general-purpose programming language with zero external dependencies and a complete built-in standard library.
 
@@ -23,6 +23,8 @@
 - [15. Networking (HTTP, TCP/UDP, WebSockets) & Subprocesses](#net_proc)
 - [16. 2D Graphics, Audio/SFX, PNG/BMP & GUI (std/ui.qo)](#graphics_audio)
 - [17. CLI Tools, JIT, Single-Binary Builds & 3 Complete Projects](#tools_projects)
+- [18. Built-in Ecosystem: Tensors, DataFrames, Charts, ML, Web, Vision & Formatter](#ecosystem)
+- [19. Tier-2 x86-64 JIT, Performance & Benchmarks (v1.4)](#benchmarks)
 
 <a id="start"></a>
 
@@ -1015,7 +1017,7 @@ guard {
 
 ## 18. Built-in Ecosystem: Tensors, DataFrames, Charts, ML, Web, Vision & Formatter
 
-Q'otro v1.3 bundles a full suite of standard modules ready to use with `link`:
+Q'otro v1.4 bundles a full suite of standard modules ready to use with `link`:
 
 - **Tensors & Math (`std/np.qo`)**: `np_array`, `np_matmul`, `np_T`, `np_softmax`, `np_solve`, `np_fft`, `np_corr`, `np_linreg`.
 - **DataFrames (`std/df.qo`)**: `df_parse_csv`, `df_read_csv`, `df_filter`, `df_sort_by`, `df_with_col`, `df_agg`, `df_describe`, `df_format`.
@@ -1025,3 +1027,27 @@ Q'otro v1.3 bundles a full suite of standard modules ready to use with `link`:
 - **Testing & Formatter (`std/faker.qo`, `std/mock.qo`, `qotro fmt`)**: deterministic test data, time freezing, HTTP mocks, and `qotro fmt [--check] <file.qo>`.
 - **Web, Scraping, Queues & Bots (`std/httpx.qo`, `std/scrape.qo`, `std/queue.qo`, `std/bot.qo`)**: concurrent HTTP client, HTML parser/selectors, parallel task queues, Telegram Bot dispatcher.
 - **Imaging & QR (`std/img.qo`)**: `img_resize`, `img_crop`, `img_rotate`, `img_grayscale`, `img_blur`, `img_edges`, `img_threshold`, `img_qr`, `img_qr_save`.
+
+---
+
+## 19. Tier-2 x86-64 JIT, Performance & Benchmarks (v1.4)
+
+Q'otro v1.4 introduces a **Tier-2 unboxed register-based x86-64 JIT pass** for typed `: int` / `: float` functions (including direct `call rel32` self-recursion with depth checks), paired with **Tier-1 inline caches** (`QGlobalIC` / `QFieldIC`), inline array `push`/indexing, constant magic-multiply division/modulo, and a Windows 1 ms frame timer.
+
+> **Test Machine (median of 3 runs):** Windows 11 Pro x86_64 | CPU: AMD Ryzen 5 5600G with Radeon Graphics | RAM: 13.9 GB | Q'otro 1.4.0 (x86_64 JIT) | Baseline: Q'otro 1.3.0 (x86_64 JIT) | Node.js v24.16.0 (V8) | Python 3.13.17 | GCC 16.2.0 (`-O3`)
+
+| Benchmark | Q'otro v1.3.0 | **Q'otro v1.4.0** | Node.js v24.16 (V8) | Python 3.13.17 | C (`gcc 16.2 -O3`) | Speedup vs v1.3.0 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `int_while` (20M) | 685.5 ms | **19.4 ms** | 26.0 ms | 1456.0 ms | 15.1 ms | **35.3x** |
+| `int_range` (20M) | 493.0 ms | **18.2 ms** | 25.1 ms | 1219.1 ms | 15.0 ms | **27.1x** |
+| `fib(34)` (recursive) | 1194.4 ms | **30.5 ms** | 49.7 ms | 723.3 ms | 14.7 ms | **39.2x** |
+| `float_loop` (5M) | 253.7 ms | **3.78 ms** | 4.86 ms | 278.2 ms | 3.69 ms | **67.1x** |
+| `arr_bench` (1M) | 104.6 ms | **17.7 ms** | 13.2 ms | 91.3 ms | 4.18 ms | **5.9x** |
+| `form_bench` (2M) | 197.4 ms | **18.3 ms** | 5.92 ms | 104.8 ms | 1.36 ms | **10.8x** |
+
+Reproduce locally:
+
+```sh
+pwsh benchmarks/compare/run.ps1 -Runs 3   # Windows
+sh benchmarks/compare/run.sh              # Linux / macOS
+```

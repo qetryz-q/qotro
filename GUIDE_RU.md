@@ -1,4 +1,4 @@
-# Q'otro v1.3.0 — Полное руководство с нуля
+# Q'otro v1.4.0 — Полное руководство с нуля
 
 > **Q'otro** (`.qo`) — необычный универсальный язык программирования без внешних зависимостей и с богатой встроенной стандартной библиотекой.
 
@@ -23,6 +23,8 @@
 - [15. Сеть (HTTP, TCP/UDP, WebSockets) и подпроцессы](#net_proc)
 - [16. 2D-графика, звук/SFX, PNG/BMP и интерфейс (std/ui.qo)](#graphics_audio)
 - [17. Инструменты CLI, JIT, сборка в 1 файл и 3 готовых проекта](#tools_projects)
+- [18. Встроенная экосистема v1.4: тензоры, таблицы, графики, ML, веб, зрение и форматтер](#ecosystem)
+- [19. Tier-2 x86-64 JIT, производительность и бенчмарки (v1.4)](#benchmarks)
 
 <a id="start"></a>
 
@@ -1013,9 +1015,9 @@ guard {
 
 ---
 
-## 18. Встроенная экосистема v1.3: тензоры, таблицы, графики, ML, веб, зрение и форматтер
+## 18. Встроенная экосистема v1.4: тензоры, таблицы, графики, ML, веб, зрение и форматтер
 
-В Q'otro v1.3 сразу из коробки доступны модули `std/` без установки сторонних пакетов:
+В Q'otro v1.4 сразу из коробки доступны модули `std/` без установки сторонних пакетов:
 
 - **Тензоры и вычисления (`std/np.qo`)**: `np_array`, `np_matmul`, `np_T`, `np_softmax`, `np_solve`, `np_fft`, `np_corr`, `np_linreg`.
 - **Таблицы и аналитика (`std/df.qo`)**: `df_parse_csv`, `df_read_csv`, `df_filter`, `df_sort_by`, `df_with_col`, `df_agg`, `df_describe`, `df_format`.
@@ -1025,3 +1027,27 @@ guard {
 - **Тестирование и форматтер (`std/faker.qo`, `std/mock.qo`, `qotro fmt`)**: генерация тестовых данных, заморозка времени, HTTP-моки и автоформатирование кода `qotro fmt [--check] <file.qo>`.
 - **Веб, парсинг, очереди и боты (`std/httpx.qo`, `std/scrape.qo`, `std/queue.qo`, `std/bot.qo`)**: параллельный HTTP-клиент, парсер HTML и CSS-селекторы, фоновые очереди на ОС-потоках, фреймворк для Telegram-ботов.
 - **Изображения и QR-коды (`std/img.qo`)**: `img_resize`, `img_crop`, `img_rotate`, `img_grayscale`, `img_blur`, `img_edges`, `img_threshold`, `img_qr`, `img_qr_save`.
+
+---
+
+## 19. Tier-2 x86-64 JIT, производительность и бенчмарки (v1.4)
+
+В Q'otro v1.4 добавлен **Tier-2 регистровый unboxed x86-64 JIT-проход** для типизированных функций (`: int` / `: float`, включая прямую саморекурсию `call rel32` с проверкой глубины), а также **Tier-1 inline-кэши** (`QGlobalIC` / `QFieldIC`), инлайн `push`/индексации массивов, magic-multiply для константных `%`/`/` и таймер кадров 1 мс на Windows.
+
+> **Тестовый стенд (медиана из 3 запусков):** Windows 11 Pro x86_64 | CPU: AMD Ryzen 5 5600G with Radeon Graphics | RAM: 13.9 GB | Q'otro 1.4.0 (x86_64 JIT) | Baseline: Q'otro 1.3.0 (x86_64 JIT) | Node.js v24.16.0 (V8) | Python 3.13.17 | GCC 16.2.0 (`-O3`)
+
+| Бенчмарк | Q'otro v1.3.0 | **Q'otro v1.4.0** | Node.js v24.16 (V8) | Python 3.13.17 | C (`gcc 16.2 -O3`) | Ускорение к v1.3.0 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `int_while` (20M) | 685.5 ms | **19.4 ms** | 26.0 ms | 1456.0 ms | 15.1 ms | **35.3x** |
+| `int_range` (20M) | 493.0 ms | **18.2 ms** | 25.1 ms | 1219.1 ms | 15.0 ms | **27.1x** |
+| `fib(34)` (рекурсия) | 1194.4 ms | **30.5 ms** | 49.7 ms | 723.3 ms | 14.7 ms | **39.2x** |
+| `float_loop` (5M) | 253.7 ms | **3.78 ms** | 4.86 ms | 278.2 ms | 3.69 ms | **67.1x** |
+| `arr_bench` (1M) | 104.6 ms | **17.7 ms** | 13.2 ms | 91.3 ms | 4.18 ms | **5.9x** |
+| `form_bench` (2M) | 197.4 ms | **18.3 ms** | 5.92 ms | 104.8 ms | 1.36 ms | **10.8x** |
+
+Воспроизвести локально:
+
+```sh
+pwsh benchmarks/compare/run.ps1 -Runs 3   # Windows
+sh benchmarks/compare/run.sh              # Linux / macOS
+```

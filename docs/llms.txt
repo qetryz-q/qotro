@@ -1,6 +1,6 @@
 # Q'otro
 
-> Q'otro (v1.3.0) is an unusual, general-purpose standalone programming language with zero external dependencies, native ARM64/x86-64 JIT, and a batteries-included standard library.
+> Q'otro (v1.4.0) is an unusual, general-purpose standalone programming language with zero external dependencies, native ARM64 & tiered x86-64 JIT, and a batteries-included standard library.
 
 ## Key Characteristics
 
@@ -8,7 +8,7 @@
 - **Function Attributes**: `<memo>`, `<pure>`, `<trace>`, `<once>`, `<retry: N>`, and `<state: x = 0>` / `<state(a = 0, b = "ok")>`.
 - **Attributed Signal I/O**: `~>> <tag, color, end, sep, to, time, repeat, json, pad> expr` for output and `<<~ <prompt, as, default>` for input.
 - **Compact Glyphs**: `:=` / `::=` bindings, `?` / `?!` / `!` branching, `??` pattern matching with guards and tuple destructuring, `@` orbits/loops, `|>` / `<|` / `>>` pipelines and composition, `~>` mesorithm midpoint.
-- **Runtime Engine**: 64-bit tagged `QVal`, Mark-and-Sweep GC, Computed Goto bytecode VM, native ARM64 & x86-64 JIT compilers (VM default + auto-JIT on hot code) with native `guard`/`trap`/`fault` unwinding, and single-executable QVFS bundling (`qotro build`).
+- **Runtime Engine**: 64-bit tagged `QVal`, Mark-and-Sweep GC, Computed Goto bytecode VM, native ARM64 & tiered x86-64 JIT (Tier-2 unboxed register-based pass for typed `int`/`float` code & direct self-recursion, Tier-1 inline caches `QGlobalIC`/`QFieldIC`, inline array `push`/indexing) with native `guard`/`trap`/`fault` unwinding, Windows 1ms frame timer, and single-executable QVFS bundling (`qotro build`).
 - **Concurrency**: True isolated OS threads with FIFO channels & `select` (`go`, `await`, `chan`, `send`, `recv`, `try_recv`, `select`, `close_chan`), mutable `Bytes` buffers, and C FFI (`dlopen`/`LoadLibrary`).
 - **Tooling**: Compile-time static type checker (`qotro check`), profiler (`qotro profile`), package manager (`qotro pkg` + `qotro.toml`), built-in JSON-RPC 2.0 Language Server (`qotro lsp`), interactive REPL, and pure-Q'otro web IDE (`qotro-studio`).
 - **Standard Library (`std/`)**: `std/math.qo`, `std/collections.qo`, `std/crypto.qo`, `std/test.qo`, `std/regex.qo`, `std/time.qo`, `std/ui.qo`, plus built-in JSON, raw TCP/UDP sockets, RFC 6455 WebSockets, dynamic TLS, HTTP/WinHTTP, subprocess pipes, NFA regex, Deflate/Gzip/ZIP, zero-deps Audio/SFX synthesis, PNG/BMP codecs, Immediate-Mode GUI, clipboard & file dialogs, persistent KV DB, and 2D graphics.
@@ -43,7 +43,7 @@ await(t)
 - Полное руководство на русском языке: https://github.com/qetryz-q/qotro/blob/main/GUIDE_RU.md
 - Sitemap: https://qetryz-q.github.io/qotro/sitemap.xml
 
-## v1.3 Standard Ecosystem
+## v1.4 Standard Ecosystem
 - Tensors & Math: `std/np.qo` + native `tensor_*` (matmul, solve, fft, softmax)
 - DataFrames: `std/df.qo` (CSV/JSON, filter, sort, group_by, agg, describe)
 - Plotting: `std/plot.qo` (SVG & PNG charts)
@@ -52,3 +52,12 @@ await(t)
 - Testing & Formatting: `std/faker.qo`, `std/mock.qo`, `qotro fmt`
 - Web, Scraping, Queues & Bots: `std/httpx.qo`, `std/scrape.qo`, `std/queue.qo`, `std/bot.qo`
 - Vision & QR: `std/img.qo`, `img_resize`, `img_edges`, `img_qr`
+
+## v1.4 Performance Highlights
+Windows 11 Pro x86_64 | AMD Ryzen 5 5600G | 13.9 GB RAM | median of 3 runs (`benchmarks/compare/`):
+- `int_while` (20M): 19.4 ms (vs 685.5 ms v1.3.0, 26.0 ms Node.js V8, 15.1 ms C `gcc -O3`) — **35.3x** faster
+- `int_range` (20M): 18.2 ms (vs 493.0 ms v1.3.0, 25.1 ms Node.js V8, 15.0 ms C `gcc -O3`) — **27.1x** faster
+- `fib(34)` (recursive): 30.5 ms (vs 1194.4 ms v1.3.0, 49.7 ms Node.js V8, 14.7 ms C `gcc -O3`) — **39.2x** faster
+- `float_loop` (5M): 3.78 ms (vs 253.7 ms v1.3.0, 4.86 ms Node.js V8, 3.69 ms C `gcc -O3`) — **67.1x** faster
+- `arr_bench` (1M): 17.7 ms (vs 104.6 ms v1.3.0, 13.2 ms Node.js V8, 4.18 ms C `gcc -O3`) — **5.9x** faster
+- `form_bench` (2M): 18.3 ms (vs 197.4 ms v1.3.0, 5.92 ms Node.js V8, 1.36 ms C `gcc -O3`) — **10.8x** faster

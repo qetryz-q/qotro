@@ -486,6 +486,13 @@ static QObj *q_clone_obj(QCloneMap *cm, QObj *src) {
             np->jit_code = NULL;
             np->jit_size = 0;
             np->jit_failed = 0;
+            np->global_ics = NULL;
+            np->field_ics = NULL;
+            np->has_loop = p->has_loop;
+            np->has_try = p->has_try;
+            np->fast_call = p->fast_call;
+            memcpy(np->fast_param_tags, p->fast_param_tags, 4);
+            np->fast_ret_tag = p->fast_ret_tag;
             return (QObj *)np;
         }
         case QOBJ_UPVAL: {

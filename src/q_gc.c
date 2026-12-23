@@ -157,7 +157,9 @@ static QObjTuple *q_tuple_new(QVM *vm, int64_t len) {
 }
 
 static QObjMap *q_map_new(QVM *vm) {
-    return (QObjMap *)q_gc_alloc(vm, sizeof(QObjMap), QOBJ_MAP);
+    QObjMap *m = (QObjMap *)q_gc_alloc(vm, sizeof(QObjMap), QOBJ_MAP);
+    m->version = 1;
+    return m;
 }
 
 static int q_str_eq(QObjStr *a, QObjStr *b) {
@@ -201,6 +203,7 @@ static int64_t q_map_find_bucket(QObjMap *m, QObjStr *k, int64_t *first_tomb) {
 }
 
 static void q_map_compact_entries(QVM *vm, QObjMap *m) {
+    if (++m->version == 0) m->version = 1;
     if (m->len == 0) { m->cap = 0; free(m->entries); m->entries = NULL; return; }
     int64_t w = 0;
     for (int64_t i = 0; i < m->cap; i++) {
@@ -248,6 +251,7 @@ static void q_map_set(QVM *vm, QObjMap *m, QObjStr *k, QVal v) {
         memset(ne + old_cap, 0, (size_t)(ncap - old_cap) * sizeof(QMapOrderEntry));
         m->entries = ne;
         m->cap = ncap;
+        if (++m->version == 0) m->version = 1;
         vm->gc_bytes += (size_t)(ncap - old_cap) * sizeof(QMapOrderEntry);
     }
     m->entries[ei].key = k;
@@ -288,6 +292,7 @@ static int q_map_del(QObjMap *m, QObjStr *k) {
     m->entries[ei].val = Q_NIL;
     m->buckets[slot] = -2;
     m->len--;
+    if (++m->version == 0) m->version = 1;
     return 1;
 }
 
@@ -462,6 +467,10 @@ static void q_gc_mark_obj(QObj *o) {
             if (p->ret_type.form_name) q_gc_mark_obj((QObj *)p->ret_type.form_name);
             for (int i = 0; i < p->const_len; i++) q_gc_mark_val(p->consts[i]);
             for (int i = 0; i < p->child_len; i++) q_gc_mark_obj((QObj *)p->children[i]);
+            if (p->field_ics) {
+                for (int i = 0; i < p->code_len; i++)
+                    if (p->field_ics[i].def) q_gc_mark_obj((QObj *)p->field_ics[i].def);
+            }
             break;
         }
         case QOBJ_UPVAL: {
@@ -569,6 +578,8 @@ static size_t q_gc_free_obj(QObj *o) {
             free(p->locs);
             free(p->consts);
             free(p->children);
+            free(p->global_ics);
+            free(p->field_ics);
             break;
         }
         case QOBJ_UPVAL:

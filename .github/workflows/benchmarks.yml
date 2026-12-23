@@ -1,0 +1,79 @@
+name: Cross-Language Benchmarks
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  bench-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Build Q'otro
+        run: |
+          gcc -O3 -Wall -Wextra src/qotro.c -o qotro -lm -lpthread -ldl
+          ./qotro --version
+
+      - name: Run benchmarks
+        run: |
+          RUNS=3 QOTRO_BIN=./qotro OUT_MD=bench_linux.md sh benchmarks/compare/run.sh
+          {
+            echo "## Linux x86_64 Benchmarks"
+            echo ""
+            cat bench_linux.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  bench-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Build Q'otro (Windows)
+        shell: pwsh
+        run: |
+          if (Test-Path "C:\msys64\mingw64\bin\gcc.exe") {
+            $env:PATH = "C:\msys64\mingw64\bin;" + $env:PATH
+          } elseif (Test-Path "C:\msys64\ucrt64\bin\gcc.exe") {
+            $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+          }
+          gcc -O3 -Wall -Wextra -static-libgcc src/qotro.c -o qotro.exe -lws2_32 -lgdi32
+          .\qotro.exe --version
+
+      - name: Run benchmarks
+        shell: pwsh
+        run: |
+          if (Test-Path "C:\msys64\mingw64\bin\gcc.exe") {
+            $env:PATH = "C:\msys64\mingw64\bin;" + $env:PATH
+          } elseif (Test-Path "C:\msys64\ucrt64\bin\gcc.exe") {
+            $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+          }
+          .\benchmarks\compare\run.ps1 -Runs 3 -QotroExe .\qotro.exe -OutMarkdown bench_win.md
+          @"
+          ## Windows x86_64 Benchmarks
+
+          $(Get-Content bench_win.md -Raw)
+          "@ | Add-Content -Path $env:GITHUB_STEP_SUMMARY

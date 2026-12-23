@@ -1992,6 +1992,10 @@ static QVal qbi_kv_keys(QVM *vm, int argc, QVal *args) {
 }
 
 /* 2D Graphics */
+#ifdef _WIN32
+static void q_hires_timer_enable(void);
+static void q_hires_timer_disable(void);
+#endif
 static QVal qbi_rgb(QVM *vm, int argc, QVal *args) {
     (void)vm;
     int64_t r = q_arg_i(argc, args, 0, 0) & 255;
@@ -2027,6 +2031,7 @@ static QVal qbi_win_open(QVM *vm, int argc, QVal *args) {
     q_hwnd = CreateWindowExA(0, "QotroWinClass", title, st, CW_USEDEFAULT, CW_USEDEFAULT,
                              rc.right - rc.left, rc.bottom - rc.top, NULL, NULL, hi, NULL);
     if (q_hwnd) { ShowWindow(q_hwnd, SW_SHOW); UpdateWindow(q_hwnd); }
+    q_hires_timer_enable();
 #else
     (void)title;
 #endif

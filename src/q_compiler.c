@@ -272,6 +272,34 @@ static void qcomp_hoist_list(QCompiler *c, QAstList *stmts) {
     }
 }
 
+static uint8_t q_type_to_fast_tag(QTypeTag tag) {
+    switch (tag) {
+        case QTYPE_ANY:   return 255;
+        case QTYPE_INT:   return (uint8_t)QVAL_INT;
+        case QTYPE_FLOAT: return (uint8_t)QVAL_FLOAT;
+        case QTYPE_BOOL:  return (uint8_t)QVAL_BOOL;
+        default:          return 254;
+    }
+}
+
+static void q_proto_update_fast_call(QObjProto *p) {
+    p->fast_call = 0;
+    p->fast_ret_tag = 255;
+    for (int i = 0; i < 4; i++) p->fast_param_tags[i] = 255;
+    if (p->attrs != 0 || p->has_try || p->arity != p->min_arity || p->arity > 4) return;
+    for (int i = 0; i < p->arity; i++) {
+        uint8_t t = q_type_to_fast_tag(p->param_types ? p->param_types[i].tag : QTYPE_ANY);
+        if (t == 254) return;
+        p->fast_param_tags[i] = t;
+    }
+    if (p->has_ret_type) {
+        uint8_t rt = q_type_to_fast_tag(p->ret_type.tag);
+        if (rt == 254) return;
+        p->fast_ret_tag = rt;
+    }
+    p->fast_call = 1;
+}
+
 static void qcomp_compile_fn(QCompiler *c, QFnAst *fn, int line, int col, int file_id) {
     c->cur_line = line; c->cur_col = col; c->cur_file = file_id;
     QObjStr *fname = q_str_cstr(c->vm, fn->name ? fn->name : "<lambda>");
@@ -352,6 +380,7 @@ static void qcomp_compile_fn(QCompiler *c, QFnAst *fn, int line, int col, int fi
             sp->upvals[i].index = sub.upvals[i].index;
         }
     }
+    q_proto_update_fast_call(sp);
     c->uid_counter = sub.uid_counter;
 
     /* Attach child proto to parent */
@@ -483,6 +512,45 @@ static void qcomp_emit_call_pipe(QCompiler *c, QAst *lhs, QAst *rhs) {
     qcomp_emit(c, 1);
 }
 
+static int qcomp_try_const(QAst *n, QVal *out) {
+    if (!n) return 0;
+    if (n->kind == QAST_INT) { *out = Q_INT(n->as.ival); return 1; }
+    if (n->kind == QAST_FLOAT) { *out = Q_FLOAT(n->as.fval); return 1; }
+    if (n->kind == QAST_UNARY && n->as.unary.op == QTOK_MINUS) {
+        QVal r;
+        if (!qcomp_try_const(n->as.unary.rhs, &r)) return 0;
+        if (Q_IS_INT(r)) {
+            if (r.as.i == INT64_MIN) return 0;
+            *out = Q_INT(-r.as.i);
+            return 1;
+        }
+        if (Q_IS_FLOAT(r)) { *out = Q_FLOAT(-r.as.f); return 1; }
+        return 0;
+    }
+    if (n->kind == QAST_BINARY) {
+        QTokType op = n->as.binary.op;
+        if (op != QTOK_PLUS && op != QTOK_MINUS && op != QTOK_STAR) return 0;
+        QVal a, b;
+        if (!qcomp_try_const(n->as.binary.lhs, &a) || !qcomp_try_const(n->as.binary.rhs, &b)) return 0;
+        if (Q_IS_INT(a) && Q_IS_INT(b)) {
+            int64_t r = 0;
+            if (op == QTOK_PLUS) {
+                if (__builtin_add_overflow(a.as.i, b.as.i, &r)) return 0;
+            } else if (op == QTOK_MINUS) {
+                if (__builtin_sub_overflow(a.as.i, b.as.i, &r)) return 0;
+            } else {
+                if (__builtin_mul_overflow(a.as.i, b.as.i, &r)) return 0;
+            }
+            *out = Q_INT(r);
+            return 1;
+        }
+        double da = q_as_double(a), db = q_as_double(b);
+        *out = Q_FLOAT(op == QTOK_PLUS ? da + db : (op == QTOK_MINUS ? da - db : da * db));
+        return 1;
+    }
+    return 0;
+}
+
 static void qcomp_expr(QCompiler *c, QAst *n) {
     qcomp_set_loc(c, n);
     switch (n->kind) {
@@ -561,11 +629,23 @@ static void qcomp_expr(QCompiler *c, QAst *n) {
             break;
         }
         case QAST_UNARY: {
+            QVal cv;
+            if (qcomp_try_const(n, &cv)) {
+                int k = qcomp_add_const(c, cv);
+                qcomp_emit(c, QOP_CONST); qcomp_emit(c, k);
+                break;
+            }
             qcomp_expr(c, n->as.unary.rhs);
             qcomp_emit(c, n->as.unary.op == QTOK_MINUS ? QOP_NEG : QOP_NOT);
             break;
         }
         case QAST_BINARY: {
+            QVal cv;
+            if (qcomp_try_const(n, &cv)) {
+                int k = qcomp_add_const(c, cv);
+                qcomp_emit(c, QOP_CONST); qcomp_emit(c, k);
+                break;
+            }
             QTokType op = n->as.binary.op;
             if (op == QTOK_AND) {
                 qcomp_expr(c, n->as.binary.lhs);
@@ -750,6 +830,68 @@ static void qcomp_block_stmts(QCompiler *c, QAst *blk, int new_scope) {
     if (new_scope) qcomp_end_scope(c);
 }
 
+static int qcomp_ast_assigns_var(QAst *n, const char *name) {
+    if (!n || !name) return 0;
+    switch (n->kind) {
+        case QAST_ASSIGN:
+            if (n->as.assign.target && n->as.assign.target->kind == QAST_IDENT &&
+                strcmp(n->as.assign.target->as.ident.name, name) == 0) return 1;
+            return qcomp_ast_assigns_var(n->as.assign.target, name) ||
+                   qcomp_ast_assigns_var(n->as.assign.val, name);
+        case QAST_DESTRUCT:
+            if (!n->as.destruct.is_decl) {
+                for (int i = 0; i < n->as.destruct.nlen; i++)
+                    if (strcmp(n->as.destruct.names[i], name) == 0) return 1;
+            }
+            return qcomp_ast_assigns_var(n->as.destruct.init, name);
+        case QAST_FN_EXPR:
+        case QAST_FN_DECL:
+            return 1; /* conservative: nested closure may capture/mutate */
+        case QAST_BLOCK:
+            for (int i = 0; i < n->as.block.stmts.len; i++)
+                if (qcomp_ast_assigns_var(n->as.block.stmts.items[i], name)) return 1;
+            return 0;
+        case QAST_IF:
+            for (int i = 0; i < n->as.iff.conds.len; i++) {
+                if (qcomp_ast_assigns_var(n->as.iff.conds.items[i], name) ||
+                    qcomp_ast_assigns_var(n->as.iff.branches.items[i], name)) return 1;
+            }
+            return qcomp_ast_assigns_var(n->as.iff.else_branch, name);
+        case QAST_LOOP:
+            return qcomp_ast_assigns_var(n->as.loop.cond, name) ||
+                   qcomp_ast_assigns_var(n->as.loop.iter_expr, name) ||
+                   qcomp_ast_assigns_var(n->as.loop.body, name);
+        case QAST_TRY:
+            return qcomp_ast_assigns_var(n->as.try_stmt.try_body, name) ||
+                   qcomp_ast_assigns_var(n->as.try_stmt.catch_body, name);
+        case QAST_MATCH:
+            if (qcomp_ast_assigns_var(n->as.match.subject, name)) return 1;
+            for (int i = 0; i < n->as.match.arm_len; i++) {
+                if (qcomp_ast_assigns_var(n->as.match.arms[i].guard_expr, name) ||
+                    qcomp_ast_assigns_var(n->as.match.arms[i].body, name)) return 1;
+            }
+            return 0;
+        case QAST_GUARD_ARM:
+            return qcomp_ast_assigns_var(n->as.guard_arm.cond, name) ||
+                   qcomp_ast_assigns_var(n->as.guard_arm.body, name);
+        case QAST_DECL:
+            return qcomp_ast_assigns_var(n->as.decl.init, name);
+        case QAST_EXPR_STMT:
+            return qcomp_ast_assigns_var(n->as.expr_stmt.expr, name);
+        case QAST_RETURN:
+            return qcomp_ast_assigns_var(n->as.ret.expr, name);
+        case QAST_THROW:
+            return qcomp_ast_assigns_var(n->as.throw_stmt.expr, name);
+        case QAST_EMIT:
+            if (qcomp_ast_assigns_var(n->as.emit.expr, name)) return 1;
+            for (int i = 0; i < n->as.emit.attr_len; i++)
+                if (qcomp_ast_assigns_var(n->as.emit.attrs[i].val, name)) return 1;
+            return 0;
+        default:
+            return 0;
+    }
+}
+
 static void qcomp_stmt(QCompiler *c, QAst *n) {
     qcomp_set_loc(c, n);
     switch (n->kind) {
@@ -883,6 +1025,7 @@ static void qcomp_stmt(QCompiler *c, QAst *n) {
             break;
         }
         case QAST_LOOP: {
+            c->proto->has_loop = 1;
             if (c->loop_count >= c->loop_cap) {
                 int nc = c->loop_cap < 8 ? 8 : c->loop_cap * 2;
                 c->loops = (QLoopState *)realloc(c->loops, (size_t)nc * sizeof(QLoopState));
@@ -911,6 +1054,75 @@ static void qcomp_stmt(QCompiler *c, QAst *n) {
                 qcomp_block_stmts(c, n->as.loop.body, 0);
                 qcomp_emit(c, QOP_JMP); qcomp_emit(c, start);
                 qcomp_patch(c, exit_jz, c->proto->code_len);
+            } else if (mode == 2 && n->as.loop.iter_expr->kind == QAST_RANGE) {
+                QAst *rng = n->as.loop.iter_expr;
+                int zero_copy = !qcomp_ast_assigns_var(n->as.loop.body, n->as.loop.var1);
+                if (zero_copy) {
+                    int end_slot = qcomp_add_hidden(c);
+                    qcomp_expr(c, rng->as.range.start);
+                    qcomp_expr(c, rng->as.range.end);
+                    qcomp_emit(c, QOP_RANGE_BOUNDS);
+                    qcomp_emit(c, QOP_STORE); qcomp_emit(c, end_slot);
+                    int v1 = qcomp_add_local(c, n->as.loop.var1, 0);
+                    qcomp_emit(c, QOP_STORE); qcomp_emit(c, v1);
+
+                    int check_pc = c->proto->code_len;
+                    c->loops[loop_idx].skip_target = -1;
+                    qcomp_emit(c, QOP_LOAD); qcomp_emit(c, v1);
+                    qcomp_emit(c, QOP_LOAD); qcomp_emit(c, end_slot);
+                    qcomp_emit(c, rng->as.range.inclusive ? QOP_LE : QOP_LT);
+                    exit_jz = qcomp_emit_jmp(c, QOP_JZ);
+
+                    qcomp_emit(c, QOP_SAFEPOINT);
+                    qcomp_block_stmts(c, n->as.loop.body, 0);
+
+                    int step_pc = c->proto->code_len;
+                    QLoopState *lsk = &c->loops[loop_idx];
+                    for (int si = 0; si < lsk->scount; si++)
+                        qcomp_patch(c, lsk->skips[si], step_pc);
+                    lsk->scount = 0;
+
+                    int k1 = qcomp_add_const(c, Q_INT(1));
+                    qcomp_emit(c, QOP_LOAD); qcomp_emit(c, v1);
+                    qcomp_emit(c, QOP_CONST); qcomp_emit(c, k1);
+                    qcomp_emit(c, QOP_ADD);
+                    qcomp_emit(c, QOP_STORE); qcomp_emit(c, v1);
+                    qcomp_emit(c, QOP_JMP); qcomp_emit(c, check_pc);
+                    qcomp_patch(c, exit_jz, c->proto->code_len);
+                } else {
+                    int cur_slot = qcomp_add_hidden(c);
+                    int end_slot = qcomp_add_hidden(c);
+                    qcomp_expr(c, rng->as.range.start);
+                    qcomp_expr(c, rng->as.range.end);
+                    qcomp_emit(c, QOP_RANGE_BOUNDS);
+                    qcomp_emit(c, QOP_STORE); qcomp_emit(c, end_slot);
+                    qcomp_emit(c, QOP_STORE); qcomp_emit(c, cur_slot);
+
+                    int v1 = qcomp_add_local(c, n->as.loop.var1, 0);
+                    int jmp_check = qcomp_emit_jmp(c, QOP_JMP);
+
+                    int step_pc = c->proto->code_len;
+                    c->loops[loop_idx].skip_target = step_pc;
+                    int k1 = qcomp_add_const(c, Q_INT(1));
+                    qcomp_emit(c, QOP_LOAD); qcomp_emit(c, cur_slot);
+                    qcomp_emit(c, QOP_CONST); qcomp_emit(c, k1);
+                    qcomp_emit(c, QOP_ADD);
+                    qcomp_emit(c, QOP_STORE); qcomp_emit(c, cur_slot);
+
+                    int check_pc = c->proto->code_len;
+                    qcomp_patch(c, jmp_check, check_pc);
+                    qcomp_emit(c, QOP_LOAD); qcomp_emit(c, cur_slot);
+                    qcomp_emit(c, QOP_LOAD); qcomp_emit(c, end_slot);
+                    qcomp_emit(c, rng->as.range.inclusive ? QOP_LE : QOP_LT);
+                    exit_jz = qcomp_emit_jmp(c, QOP_JZ);
+
+                    qcomp_emit(c, QOP_SAFEPOINT);
+                    qcomp_emit(c, QOP_LOAD); qcomp_emit(c, cur_slot);
+                    qcomp_emit(c, QOP_STORE); qcomp_emit(c, v1);
+                    qcomp_block_stmts(c, n->as.loop.body, 0);
+                    qcomp_emit(c, QOP_JMP); qcomp_emit(c, step_pc);
+                    qcomp_patch(c, exit_jz, c->proto->code_len);
+                }
             } else {
                 int iter_slot = qcomp_add_hidden(c);
                 int idx_slot = qcomp_add_hidden(c);
@@ -971,8 +1183,17 @@ static void qcomp_stmt(QCompiler *c, QAst *n) {
                 q_compile_error(c->vm, n->file_id, n->line, n->col, "Syntax error: 'skip' outside orbit loop '@'");
             QLoopState *ls = &c->loops[c->loop_count - 1];
             qcomp_emit_loop_pop_scopes(c, ls->depth);
-            qcomp_emit(c, QOP_JMP);
-            qcomp_emit(c, ls->skip_target);
+            if (ls->skip_target < 0) {
+                int p = qcomp_emit_jmp(c, QOP_JMP);
+                if (ls->scount >= ls->scap) {
+                    ls->scap = ls->scap < 8 ? 8 : ls->scap * 2;
+                    ls->skips = (int *)realloc(ls->skips, (size_t)ls->scap * sizeof(int));
+                }
+                ls->skips[ls->scount++] = p;
+            } else {
+                qcomp_emit(c, QOP_JMP);
+                qcomp_emit(c, ls->skip_target);
+            }
             break;
         }
         case QAST_RETURN:
@@ -1008,6 +1229,7 @@ static void qcomp_stmt(QCompiler *c, QAst *n) {
             qcomp_emit(c, n->as.emit.attr_len);
             break;
         case QAST_TRY: {
+            c->proto->has_try = 1;
             int catch_pos = qcomp_emit_jmp(c, QOP_TRY);
             qcomp_block_stmts(c, n->as.try_stmt.try_body, 1);
             qcomp_emit(c, QOP_ENDTRY);

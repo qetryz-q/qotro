@@ -6,6 +6,40 @@ static int64_t q_frame_last_ns = 0;
 static double q_frame_dt = 0.0166666667;
 static double q_frame_fps = 60.0;
 
+#ifdef _WIN32
+typedef UINT (WINAPI *q_time_period_fn)(UINT);
+static void *q_timer_winmm = NULL;
+static q_time_period_fn q_time_begin_period = NULL;
+static q_time_period_fn q_time_end_period = NULL;
+static int q_hires_timer_active = 0;
+static int q_hires_timer_atexit_reg = 0;
+
+static void q_hires_timer_disable(void) {
+    if (q_hires_timer_active && q_time_end_period) {
+        q_time_end_period(1);
+        q_hires_timer_active = 0;
+    }
+}
+
+static void q_hires_timer_enable(void) {
+    if (q_hires_timer_active) return;
+    if (!q_timer_winmm) {
+        char err[64];
+        q_timer_winmm = q_dl_open("winmm.dll", err, sizeof(err));
+        if (!q_timer_winmm) return;
+        q_time_begin_period = (q_time_period_fn)q_dl_sym(q_timer_winmm, "timeBeginPeriod");
+        q_time_end_period = (q_time_period_fn)q_dl_sym(q_timer_winmm, "timeEndPeriod");
+    }
+    if (q_time_begin_period && q_time_end_period && q_time_begin_period(1) == 0) {
+        q_hires_timer_active = 1;
+        if (!q_hires_timer_atexit_reg) {
+            atexit(q_hires_timer_disable);
+            q_hires_timer_atexit_reg = 1;
+        }
+    }
+}
+#endif
+
 static int64_t q_media_mono_ns(void) {
 #ifdef _WIN32
     static LARGE_INTEGER freq = {0};
@@ -44,6 +78,9 @@ static QVal qbi_frame_begin(QVM *vm, int argc, QVal *args) {
         return Q_FLOAT(q_frame_dt);
     }
     if (target_fps > 0.0) {
+#ifdef _WIN32
+        q_hires_timer_enable();
+#endif
         int64_t target_ns = (int64_t)(1000000000.0 / target_fps);
         int64_t elapsed = now - q_frame_last_ns;
         if (elapsed < target_ns) {
@@ -188,6 +225,7 @@ static QVal qbi_win_close(QVM *vm, int argc, QVal *args) {
     q_win_is_open = 0;
 #ifdef _WIN32
     if (q_hwnd) { DestroyWindow(q_hwnd); q_hwnd = NULL; }
+    q_hires_timer_disable();
 #endif
     return Q_NIL;
 }

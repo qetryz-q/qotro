@@ -1,0 +1,101 @@
+;; benchmarks/compare/bench.qo — Reproducible cross-language benchmark suite (Q'otro)
+;; Output format: NAME|MS|RES
+
+q'(n: int) : int {
+    s := 0
+    i := 0
+    @ i < n {
+        s += (i * 3 + 1) % 97
+        i += 1
+    }
+    ^ s
+} => int_while
+
+q'(n: int) : int {
+    s := 0
+    @ i <- 0..n {
+        s += (i * 3 + 1) % 97
+    }
+    ^ s
+} => int_range
+
+q'(n: int) : int {
+    ? n <= 1 { ^ n }
+    ^ fib(n - 1) + fib(n - 2)
+} => fib
+
+q'(n: int) : float {
+    s := 0.0
+    x := 1.0
+    i := 0
+    @ i < n {
+        s = s + x * 0.5
+        x = x + 0.0001
+        i += 1
+    }
+    ^ s
+} => float_loop
+
+q'(n: int) : int {
+    arr := []
+    i := 0
+    @ i < n {
+        push(arr, i % 97)
+        i += 1
+    }
+    s := 0
+    i = 0
+    @ i < n {
+        arr[i] = arr[i] + 1
+        s += arr[i]
+        i += 1
+    }
+    ^ s
+} => arr_bench
+
+form Body {
+    x: float = 0.0
+    y: float = 0.0
+    vx: float = 1.5
+    vy: float = -0.5
+}
+
+q'(iters: int) : float {
+    b := Body(1.0, 2.0, 1.5, -0.5)
+    i := 0
+    @ i < iters {
+        b.x = b.x + b.vx
+        b.y = b.y + b.vy
+        i += 1
+    }
+    ^ b.x + b.y
+} => form_bench
+
+;; Uniform tiny warmup
+int_while(10)
+int_range(10)
+fib(10)
+float_loop(10)
+arr_bench(10)
+form_bench(10)
+
+t0 := time_mono_ns(); r1 := int_while(20000000); d1 := float(time_mono_ns() - t0) / 1000000.0
+t0 = time_mono_ns(); r2 := int_range(20000000); d2 := float(time_mono_ns() - t0) / 1000000.0
+t0 = time_mono_ns(); r3 := fib(34); d3 := float(time_mono_ns() - t0) / 1000000.0
+t0 = time_mono_ns(); r4 := float_loop(5000000); d4 := float(time_mono_ns() - t0) / 1000000.0
+t0 = time_mono_ns(); r5 := arr_bench(1000000); d5 := float(time_mono_ns() - t0) / 1000000.0
+t0 = time_mono_ns(); r6 := form_bench(2000000); d6 := float(time_mono_ns() - t0) / 1000000.0
+
+? r1 != 959999639 { fault "bad int_while: ${r1}" }
+? r2 != 959999639 { fault "bad int_range: ${r2}" }
+? r3 != 5702887 { fault "bad fib: ${r3}" }
+? abs(r4 - 627499874.975) > 0.1 { fault "bad float_loop: ${r4}" }
+? r5 != 48999055 { fault "bad arr_bench: ${r5}" }
+? abs(r6 - 2000003.0) > 0.01 { fault "bad form_bench: ${r6}" }
+
+~>> "int_while|${d1}|${r1}"
+~>> "int_range|${d2}|${r2}"
+~>> "fib|${d3}|${r3}"
+~>> "float_loop|${d4}|${r4}"
+~>> "arr_bench|${d5}|${r5}"
+~>> "form_bench|${d6}|${r6}"

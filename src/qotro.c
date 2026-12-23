@@ -1,4 +1,4 @@
-/* Q'otro v1.3.0 — Standalone Programming Language (Unity Build Entrypoint) */
+/* Q'otro v1.4.0 — Standalone Programming Language (Unity Build Entrypoint) */
 
 #include "q_common.h"
 #include "q_gc.c"

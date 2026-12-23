@@ -8,3 +8,6 @@ qotro_test.json
 .studio_tmp.qo
 .studio_in.txt
 .test_tmp.qo
+qotro.exe
+benchmarks/compare/bench_c
+benchmarks/compare/bench_c.exe

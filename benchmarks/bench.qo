@@ -1,4 +1,4 @@
-;; benchmarks/bench.qo — Q'otro v1.3.0 Native Performance Benchmark Suite
+;; benchmarks/bench.qo — Q'otro v1.4.0 Native Performance Benchmark Suite
 ;; Run: ./qotro --jit benchmarks/bench.qo
 
 link "std/np.qo"
@@ -19,7 +19,7 @@ q'(n: int) : int {
     ^ fib_rec(n - 1) + fib_rec(n - 2)
 } => fib_rec
 
-~>> rich_rule("Q'otro v1.3.0 Benchmark Suite", 64)
+~>> rich_rule("Q'otro v1.4.0 Benchmark Suite", 64)
 rows := []
 
 ;; 1. Tight integer loop (10,000,000 iterations) — Native JIT

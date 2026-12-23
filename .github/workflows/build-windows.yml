@@ -3,6 +3,7 @@ name: Build Windows Release
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
@@ -62,6 +63,7 @@ jobs:
           Copy-Item -Recurse std dist/
           Copy-Item -Recurse studio dist/
           Copy-Item -Recurse examples dist/
+          Copy-Item -Recurse benchmarks dist/
           Copy-Item -Recurse editors dist/
           Copy-Item -Recurse assets dist/
           Copy-Item -Recurse docs dist/
@@ -85,12 +87,22 @@ jobs:
             qotro.exe
             qotro-windows.zip
 
-      - name: Publish to latest GitHub Release
+      - name: Publish to GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = "Continue"
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $vtag = $env:GITHUB_REF_NAME
+            gh release view $vtag | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+              gh release create $vtag qotro.exe qotro-windows.zip --title "Q'otro $vtag (Windows)" --generate-notes
+            } else {
+              gh release upload $vtag qotro.exe qotro-windows.zip --clobber
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           $tag = "latest"
           gh release view $tag | Out-Null
           if ($LASTEXITCODE -ne 0) {

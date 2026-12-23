@@ -12,12 +12,12 @@
 Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Goto VM + Native ARM64 & x86-64 JIT · True Multithreading · C FFI · WebSockets · Audio/PNG/GUI · Package Manager.
 
 <p>
-  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.3.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.3.0"></a>
+  <a href="https://github.com/qetryz-q/qotro/releases/tag/v1.4.0"><img src="https://img.shields.io/badge/Release-v1.4.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.4.0"></a>
   <a href="https://github.com/qetryz-q/qotro/actions/workflows/build-windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/qetryz-q/qotro/build-windows.yml?branch=main&label=Windows%20Build&style=for-the-badge&labelColor=18181b&color=52525b&logo=windows&logoColor=white" alt="Windows Build"></a>
+  <a href="https://github.com/qetryz-q/qotro/actions/workflows/benchmarks.yml"><img src="https://img.shields.io/badge/Benchmarks-CI_Verified-3f3f46?style=for-the-badge&labelColor=18181b&logo=speedtest&logoColor=white" alt="Benchmarks CI"></a>
   <img src="https://img.shields.io/badge/Zero_Deps-Standalone_Runtime-52525b?style=for-the-badge&labelColor=18181b&logo=c&logoColor=white" alt="Zero Dependencies">
-  <img src="https://img.shields.io/badge/ARM64_%2B_x86--64_JIT-Auto--Tiered-52525b?style=for-the-badge&labelColor=18181b" alt="ARM64 + x86-64 JIT">
-  <img src="https://img.shields.io/badge/Tests-114%2F114_Passing-52525b?style=for-the-badge&labelColor=18181b" alt="Tests 114/114 Passing">
-  <img src="https://img.shields.io/badge/Threads_%2B_LSP-Built--in-52525b?style=for-the-badge&labelColor=18181b" alt="Threads + LSP">
+  <img src="https://img.shields.io/badge/JIT-ARM64_%2B_Tier--2_x86--64-52525b?style=for-the-badge&labelColor=18181b" alt="ARM64 + Tier-2 x86-64 JIT">
+  <img src="https://img.shields.io/badge/Tests-140%2F140_Passing-27272a?style=for-the-badge&labelColor=18181b" alt="Tests 140/140 Passing">
 </p>
 
 <p>
@@ -27,11 +27,20 @@ Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Got
   <a href="https://github.com/qetryz-q/qotro/releases/latest/download/qotro-windows.zip"><img src="https://img.shields.io/badge/↓_Download-Windows_ZIP-f4f4f5?style=for-the-badge&labelColor=18181b&logo=windows&logoColor=white" alt="Download Windows ZIP"></a>
 </p>
 
+<table>
+  <tr>
+    <td align="center" width="25%"><b><code>3.78 ms</code></b><br><sub><code>float_loop</code> 5M · ≈ C <code>-O3</code></sub></td>
+    <td align="center" width="25%"><b><code>1.09B it/s</code></b><br><sub>JIT integer loop (10M)</sub></td>
+    <td align="center" width="25%"><b><code>30.5 ms</code></b><br><sub><code>fib(34)</code> · 1.6× faster than V8</sub></td>
+    <td align="center" width="25%"><b><code>67.1×</code></b><br><sub>Peak speedup vs v1.3.0</sub></td>
+  </tr>
+</table>
+
 </div>
 
 ---
 
-Q'otro v1.3 is a self-contained, general-purpose programming language with **zero external dependencies**. It pairs an unmistakable portal syntax with full-stack systems engineering: a 64-bit tagged `QVal` runtime with Mark-and-Sweep GC, Computed Goto VM with hot-code auto-promotion to native **ARM64 and x86-64 JIT**, isolated OS threads with channels and `select`, mutable `Bytes` buffers and C FFI (`dlopen`/`LoadLibrary`), raw TCP/UDP sockets, RFC 6455 WebSockets, dynamic TLS, subprocess pipes, Thompson NFA regex, native Deflate/Gzip/ZIP, zero-deps Audio/SFX synthesis, PNG/BMP codecs, Immediate-Mode GUI (`std/ui.qo`), clipboard & file dialogs, static type checking (`qotro check`), profiler (`qotro profile`), package manager (`qotro pkg`), built-in LSP (`qotro lsp`), and single-binary **QVFS** bundling.
+Q'otro v1.4 is a self-contained, general-purpose programming language with **zero external dependencies**. It pairs an unmistakable portal syntax with full-stack systems engineering: a 64-bit tagged `QVal` runtime with Mark-and-Sweep GC, Computed Goto VM with hot-code auto-promotion to native **ARM64 and tiered x86-64 JIT** (Tier-2 unboxed register-based pass + Tier-1 inline caches for globals and form fields), isolated OS threads with channels and `select`, mutable `Bytes` buffers and C FFI (`dlopen`/`LoadLibrary`), raw TCP/UDP sockets, RFC 6455 WebSockets, dynamic TLS, subprocess pipes, Thompson NFA regex, native Deflate/Gzip/ZIP, zero-deps Audio/SFX synthesis, PNG/BMP codecs, Immediate-Mode GUI (`std/ui.qo`), clipboard & file dialogs, static type checking (`qotro check`), profiler (`qotro profile`), package manager (`qotro pkg`), built-in LSP (`qotro lsp`), and single-binary **QVFS** bundling.
 
 ## At a Glance
 
@@ -154,6 +163,66 @@ Signal channel attributes:
 | [`std/time.qo`](./std/time.qo) | `now_unix`, `now_ms`, `now_ns`, `format_iso_utc`, `is_leap_year`, `days_in_month`, `format_duration`, `stopwatch_start` |
 | [`std/ui.qo`](./std/ui.qo) | `ui_ctx`, `ui_begin`, `ui_end`, `ui_panel`, `ui_label`, `ui_button`, `ui_checkbox`, `ui_slider`, `ui_progress`, `ui_textbox` |
 
+---
+
+## Benchmarks (v1.4.0)
+
+Reproducible cross-language suite in [`benchmarks/compare/`](./benchmarks/compare/) — identical algorithms, uniform tiny warmup (10 iters / `fib(10)`), strict output verification, anti-folding barriers in C, **median of 3 runs**:
+
+> [!NOTE]
+> **Test Machine:** Windows 11 Pro x86_64 · **CPU:** AMD Ryzen 5 5600G with Radeon Graphics · **RAM:** 13.9 GB  
+> **Runtimes:** Q'otro `1.4.0` (x86_64 JIT) · Baseline: Q'otro `1.3.0` (x86_64 JIT) · Node.js `v24.16.0` (V8) · Python `3.13.17` · GCC `16.2.0` (`-O3`)
+
+| Benchmark | Q'otro v1.3.0 | **Q'otro v1.4.0** | Node.js v24.16 (V8) | Python 3.13.17 | C (`gcc 16.2 -O3`) | Speedup vs v1.3.0 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `int_while` (20M) | 685.5 ms | **19.4 ms** | 26.0 ms | 1456.0 ms | 15.1 ms | **35.3×** |
+| `int_range` (20M) | 493.0 ms | **18.2 ms** | 25.1 ms | 1219.1 ms | 15.0 ms | **27.1×** |
+| `fib(34)` (recursive) | 1194.4 ms | **30.5 ms** | 49.7 ms | 723.3 ms | 14.7 ms | **39.2×** |
+| `float_loop` (5M) | 253.7 ms | **3.78 ms** | 4.86 ms | 278.2 ms | 3.69 ms | **67.1×** |
+| `arr_bench` (1M) | 104.6 ms | **17.7 ms** | 13.2 ms | 91.3 ms | 4.18 ms | **5.9×** |
+| `form_bench` (2M) | 197.4 ms | **18.3 ms** | 5.92 ms | 104.8 ms | 1.36 ms | **10.8×** |
+
+```text
+Relative speed — shorter bar is faster (Q'otro v1.4.0 vs Node.js V8 vs Q'otro v1.3.0)
+
+float_loop (5M)  v1.4.0  █                     3.78 ms  (≈ C gcc -O3: 3.69 ms)
+                 V8      █▊                    4.86 ms
+                 v1.3.0  ████████████████████  253.7 ms
+
+fib(34)          v1.4.0  ██▍                   30.5 ms
+                 V8      ███▉                  49.7 ms
+                 v1.3.0  ████████████████████  1194.4 ms
+
+int_range (20M)  v1.4.0  █▍                    18.2 ms
+                 V8      ██                    25.1 ms
+                 v1.3.0  ████████████████████  493.0 ms
+```
+
+*Methodology:* `int_while`, `int_range`, `fib`, and `float_loop` use explicit `: int` / `: float` annotations and execute on the **Tier-2 unboxed register-based x86-64 JIT**; `arr_bench` and `form_bench` run on the **Tier-1 JIT** with inline caches (`QFieldIC` / `QGlobalIC`) and inline array `push`/indexing.
+
+<details>
+<summary><b>Built-in Suite Output — <code>benchmarks/bench.qo</code> (v1.4.0)</b></summary>
+
+| Benchmark | Time | Metric |
+| :--- | ---: | :--- |
+| JIT Loop (10M iters) | `9.2 ms` | **`1091.2 M it/s`** |
+| JIT Recursive `fib(32)` | `12.0 ms` | `val=2178309` |
+| Tensor MatMul 128×128 | `0.3 ms` | **`12.19 GFLOPS`** |
+| Solve 32×32 + FFT 1024 | `<1 ms` | `dim=32` |
+| MLP XOR Train (400 ep) | `6.9 ms` | `loss=0.0001` |
+| Vision + QR + PNG | `0.6 ms` | `3521 B PNG` |
+
+</details>
+
+Reproduce locally or run independently on GitHub-hosted runners ([`benchmarks.yml`](./.github/workflows/benchmarks.yml)):
+
+```sh
+pwsh benchmarks/compare/run.ps1 -Runs 3   # Windows
+sh benchmarks/compare/run.sh              # Linux / macOS
+```
+
+---
+
 ## Build & Test
 
 ```sh
@@ -188,11 +257,11 @@ Ready to master Q'otro from your very first signal to multithreaded servers? Pic
     <img src="./assets/logo.png" width="64" alt="Q'otro Emblem">
   </picture>
   <br>
-  <sub><b>Q'otro v1.3.0</b> — Q'otro Programming Language / Язык программирования Q'otro · Standalone general-purpose language & runtime. · <a href="https://qetryz-q.github.io/qotro/llms.txt">llms.txt</a> · <a href="https://qetryz-q.github.io/qotro/sitemap.xml">sitemap.xml</a></sub>
+  <sub><b>Q'otro v1.4.0</b> — Q'otro Programming Language / Язык программирования Q'otro · Standalone general-purpose language & runtime. · <a href="https://qetryz-q.github.io/qotro/llms.txt">llms.txt</a> · <a href="https://qetryz-q.github.io/qotro/sitemap.xml">sitemap.xml</a></sub>
 </div>
 
 
-## Built-in Standard Ecosystem (v1.3)
+## Built-in Standard Ecosystem (v1.4)
 
 Everything works out of the box with zero external packages:
 

@@ -314,7 +314,7 @@ static QVal q_call_closure(QVM *vm, QObjClosure *cl, int argc, QVal *args) {
             q_vm_raise_str(vm, "Runtime error: value stack overflow");
             break;
         }
-        for (int i = 0; i < p->max_locals; i++) base[i] = Q_NIL;
+        for (int i = argc; i < p->max_locals; i++) base[i] = Q_NIL;
         int type_err = 0;
         for (int i = 0; i < argc; i++) {
             QVal v = args[i];
@@ -349,7 +349,7 @@ static QVal q_call_closure(QVM *vm, QObjClosure *cl, int argc, QVal *args) {
 
         QVal out = Q_NIL;
 #if defined(__aarch64__) || defined(__x86_64__) || defined(_M_X64)
-        if (vm->use_jit && !p->jit_failed && (vm->jit_eager || p->jit_code != NULL || p->jit_calls >= 4)) {
+        if (vm->use_jit && !p->jit_failed && (vm->jit_eager || p->jit_code != NULL || p->has_loop || p->jit_calls >= 2)) {
             vm->frames[fid].is_jit = 1;
             if (!q_jit_exec_closure(vm, cl, base, &out)) {
                 vm->frames[fid].is_jit = 0;
@@ -563,6 +563,93 @@ static int q_iter_next_slot(QVM *vm, QVal *iter_slot, QVal *idx_slot, QVal *val_
         return 1;
     }
     return 0;
+}
+
+static void q_ensure_global_ics(QObjProto *p) {
+    if (!p->global_ics && p->code_len > 0) {
+        p->global_ics = (QGlobalIC *)calloc((size_t)p->code_len, sizeof(QGlobalIC));
+    }
+}
+
+static void q_ensure_field_ics(QObjProto *p) {
+    if (!p->field_ics && p->code_len > 0) {
+        p->field_ics = (QFieldIC *)calloc((size_t)p->code_len, sizeof(QFieldIC));
+    }
+}
+
+static QVal q_get_global_ic(QVM *vm, QObjProto *p, int pc, int name_idx) {
+    QObjStr *nm = (QObjStr *)p->consts[name_idx].as.o;
+    int64_t slot = q_map_find_bucket(vm->globals, nm, NULL);
+    if (slot < 0) {
+        q_vm_raise_str(vm, "Error: undefined variable '%s' (wrap text in quotes \"%s\")", nm->data, nm->data);
+        return Q_NIL;
+    }
+    int64_t ei = vm->globals->buckets[slot];
+    q_ensure_global_ics(p);
+    if (p->global_ics && pc >= 0 && pc < p->code_len) {
+        p->global_ics[pc].entry_idx = ei;
+        p->global_ics[pc].version = vm->globals->version;
+    }
+    return vm->globals->entries[ei].val;
+}
+
+static QVal q_field_get_ic(QVM *vm, QObjProto *p, int pc, int name_idx, QVal obj, int bind_method) {
+    QObjStr *fn = (QObjStr *)p->consts[name_idx].as.o;
+    if (Q_IS_OBJ_TYPE(obj, QOBJ_INSTANCE)) {
+        QObjInstance *in = (QObjInstance *)obj.as.o;
+        for (int i = 0; i < in->def->fcount; i++) {
+            if (q_str_eq(in->def->fields[i].name, fn)) {
+                q_ensure_field_ics(p);
+                if (p->field_ics && pc >= 0 && pc < p->code_len) {
+                    p->field_ics[pc].def = in->def;
+                    p->field_ics[pc].slot = i;
+                    p->field_ics[pc].type_tag = (uint8_t)in->def->fields[i].type.tag;
+                }
+                return in->fields[i];
+            }
+        }
+    }
+    return q_field_get_val(vm, obj, fn, bind_method);
+}
+
+static void q_field_set_ic(QVM *vm, QObjProto *p, int pc, int name_idx, QVal obj, QVal val) {
+    QObjStr *fn = (QObjStr *)p->consts[name_idx].as.o;
+    if (Q_IS_OBJ_TYPE(obj, QOBJ_INSTANCE)) {
+        QObjInstance *in = (QObjInstance *)obj.as.o;
+        for (int i = 0; i < in->def->fcount; i++) {
+            if (q_str_eq(in->def->fields[i].name, fn)) {
+                QFieldSpec *fs = &in->def->fields[i];
+                if (fs->type.tag == QTYPE_FLOAT && Q_IS_INT(val)) val = Q_FLOAT((double)val.as.i);
+                if (!q_type_matches(val, fs->type)) {
+                    q_vm_raise_str(vm, "Type error: field '%s.%s' has incompatible type '%s'",
+                                   in->def->name->data, fn->data, q_val_typeof(val));
+                    return;
+                }
+                in->fields[i] = val;
+                q_ensure_field_ics(p);
+                if (p->field_ics && pc >= 0 && pc < p->code_len) {
+                    p->field_ics[pc].def = in->def;
+                    p->field_ics[pc].slot = i;
+                    p->field_ics[pc].type_tag = (uint8_t)fs->type.tag;
+                }
+                return;
+            }
+        }
+    }
+    q_field_set_val(vm, obj, fn, val);
+}
+
+static void q_x64_check_ret_type(QVM *vm, QObjProto *p, QVal *out_res) {
+    if (!p->has_ret_type) return;
+    QVal res = *out_res;
+    if (p->ret_type.tag == QTYPE_FLOAT && Q_IS_INT(res)) {
+        *out_res = Q_FLOAT((double)res.as.i);
+        return;
+    }
+    if (!q_type_matches(res, p->ret_type)) {
+        q_vm_raise_str(vm, "Type error: return value of '%s' got '%s'",
+                       p->name ? p->name->data : "?", q_val_typeof(res));
+    }
 }
 
 static void q_exec_complex_op(QVM *vm, QObjClosure *cl, int op, int32_t a1, int32_t a2, int32_t a3, int32_t a4) {
@@ -839,6 +926,16 @@ static void q_exec_complex_op(QVM *vm, QObjClosure *cl, int op, int32_t a1, int3
             *vm->sp++ = Q_BOOL(provided > a1);
             break;
         }
+        case QOP_RANGE_BOUNDS: {
+            QVal ev = vm->sp[-1], sv = vm->sp[-2];
+            if (!Q_IS_NUM(sv) || !Q_IS_NUM(ev)) {
+                q_vm_raise_str(vm, "Type error: range bounds must be integers");
+                return;
+            }
+            vm->sp[-2] = Q_INT(Q_IS_INT(sv) ? sv.as.i : (int64_t)sv.as.f);
+            vm->sp[-1] = Q_INT(Q_IS_INT(ev) ? ev.as.i : (int64_t)ev.as.f);
+            break;
+        }
         case QOP_THROW: {
             QVal err = *--vm->sp;
             q_vm_raise(vm, err);
@@ -870,7 +967,7 @@ static QVal q_vm_exec_frame(QVM *vm, QObjClosure *cl, QVal *locals) {
         &&L_EMIT, &&L_RECV,
         &&L_TRY, &&L_ENDTRY, &&L_THROW,
         &&L_DUP, &&L_POP, &&L_MATCH_CHECK_TUPLE, &&L_MATCH_RANGE, &&L_CHECK_DEFAULT,
-        &&L_SAFEPOINT, &&L_HALT
+        &&L_SAFEPOINT, &&L_RANGE_BOUNDS, &&L_HALT
     };
     QObjProto *p = cl->proto;
     int32_t *code = p->code;
@@ -891,7 +988,18 @@ L_LOAD:  *vm->sp++ = locals[*ip++]; DISPATCH();
 L_STORE: locals[*ip++] = *--vm->sp; DISPATCH();
 L_STORE_KEEP: locals[*ip++] = vm->sp[-1]; DISPATCH();
 
-L_GET_GLOBAL: q_exec_complex_op(vm, cl, QOP_GET_GLOBAL, *ip++, 0, 0, 0); CHECK_ERR(); DISPATCH();
+L_GET_GLOBAL: {
+    int32_t pc_g = (int32_t)(ip - code) - 1;
+    int32_t k = *ip++;
+    if (p->global_ics && p->global_ics[pc_g].version != 0 && p->global_ics[pc_g].version == vm->globals->version) {
+        *vm->sp++ = vm->globals->entries[p->global_ics[pc_g].entry_idx].val;
+    } else {
+        QVal gv = q_get_global_ic(vm, p, pc_g, k);
+        CHECK_ERR();
+        *vm->sp++ = gv;
+    }
+    DISPATCH();
+}
 L_SET_GLOBAL: q_exec_complex_op(vm, cl, QOP_SET_GLOBAL, *ip++, 0, 0, 0); CHECK_ERR(); DISPATCH();
 L_DEF_GLOBAL: q_exec_complex_op(vm, cl, QOP_DEF_GLOBAL, *ip++, 0, 0, 0); CHECK_ERR(); DISPATCH();
 L_DEF_GLOBAL_CONST: q_exec_complex_op(vm, cl, QOP_DEF_GLOBAL_CONST, *ip++, 0, 0, 0); CHECK_ERR(); DISPATCH();
@@ -940,9 +1048,54 @@ L_BUILD_MAP: q_exec_complex_op(vm, cl, QOP_BUILD_MAP, *ip++, 0, 0, 0); DISPATCH(
 L_BUILD_RANGE: q_exec_complex_op(vm, cl, QOP_BUILD_RANGE, *ip++, 0, 0, 0); CHECK_ERR(); DISPATCH();
 L_INDEX_GET: q_exec_complex_op(vm, cl, QOP_INDEX_GET, 0, 0, 0, 0); CHECK_ERR(); DISPATCH();
 L_INDEX_SET: q_exec_complex_op(vm, cl, QOP_INDEX_SET, 0, 0, 0, 0); CHECK_ERR(); DISPATCH();
-L_FIELD_GET: q_exec_complex_op(vm, cl, QOP_FIELD_GET, *ip++, 0, 0, 0); CHECK_ERR(); DISPATCH();
-L_FIELD_SET: q_exec_complex_op(vm, cl, QOP_FIELD_SET, *ip++, 0, 0, 0); CHECK_ERR(); DISPATCH();
-L_GET_METHOD: q_exec_complex_op(vm, cl, QOP_GET_METHOD, *ip++, 0, 0, 0); CHECK_ERR(); DISPATCH();
+L_FIELD_GET: {
+    int32_t pc_f = (int32_t)(ip - code) - 1;
+    int32_t k = *ip++;
+    QVal obj = *--vm->sp;
+    if (p->field_ics && p->field_ics[pc_f].def != NULL &&
+        Q_IS_OBJ_TYPE(obj, QOBJ_INSTANCE) &&
+        ((QObjInstance *)obj.as.o)->def == p->field_ics[pc_f].def) {
+        *vm->sp++ = ((QObjInstance *)obj.as.o)->fields[p->field_ics[pc_f].slot];
+    } else {
+        QVal rv = q_field_get_ic(vm, p, pc_f, k, obj, 0);
+        CHECK_ERR();
+        *vm->sp++ = rv;
+    }
+    DISPATCH();
+}
+L_FIELD_SET: {
+    int32_t pc_f = (int32_t)(ip - code) - 1;
+    int32_t k = *ip++;
+    QVal val = *--vm->sp, obj = *--vm->sp;
+    if (p->field_ics && p->field_ics[pc_f].def != NULL &&
+        Q_IS_OBJ_TYPE(obj, QOBJ_INSTANCE) &&
+        ((QObjInstance *)obj.as.o)->def == p->field_ics[pc_f].def &&
+        (p->field_ics[pc_f].type_tag == QTYPE_ANY ||
+         (p->field_ics[pc_f].type_tag == QTYPE_INT && Q_IS_INT(val)) ||
+         (p->field_ics[pc_f].type_tag == QTYPE_FLOAT && Q_IS_FLOAT(val)) ||
+         (p->field_ics[pc_f].type_tag == QTYPE_BOOL && Q_IS_BOOL(val)))) {
+        ((QObjInstance *)obj.as.o)->fields[p->field_ics[pc_f].slot] = val;
+    } else {
+        q_field_set_ic(vm, p, pc_f, k, obj, val);
+        CHECK_ERR();
+    }
+    DISPATCH();
+}
+L_GET_METHOD: {
+    int32_t pc_f = (int32_t)(ip - code) - 1;
+    int32_t k = *ip++;
+    QVal obj = *--vm->sp;
+    if (p->field_ics && p->field_ics[pc_f].def != NULL &&
+        Q_IS_OBJ_TYPE(obj, QOBJ_INSTANCE) &&
+        ((QObjInstance *)obj.as.o)->def == p->field_ics[pc_f].def) {
+        *vm->sp++ = ((QObjInstance *)obj.as.o)->fields[p->field_ics[pc_f].slot];
+    } else {
+        QVal rv = q_field_get_ic(vm, p, pc_f, k, obj, 1);
+        CHECK_ERR();
+        *vm->sp++ = rv;
+    }
+    DISPATCH();
+}
 L_CALL_METHOD: { int32_t k = *ip++, a = *ip++; q_exec_complex_op(vm, cl, QOP_CALL_METHOD, k, a, 0, 0); CHECK_ERR(); DISPATCH(); }
 L_CLOSURE: { int32_t c = *ip++, s = *ip++; q_exec_complex_op(vm, cl, QOP_CLOSURE, c, s, 0, 0); DISPATCH(); }
 L_DEF_FORM: q_exec_complex_op(vm, cl, QOP_DEF_FORM, *ip++, 0, 0, 0); DISPATCH();
@@ -978,6 +1131,16 @@ L_CHECK_DEFAULT: {
     DISPATCH();
 }
 L_SAFEPOINT: q_gc_safepoint(vm); DISPATCH();
+L_RANGE_BOUNDS: {
+    QVal ev = vm->sp[-1], sv = vm->sp[-2];
+    if (!Q_IS_NUM(sv) || !Q_IS_NUM(ev)) {
+        q_vm_raise_str(vm, "Type error: range bounds must be integers");
+        CHECK_ERR();
+    }
+    vm->sp[-2] = Q_INT(Q_IS_INT(sv) ? sv.as.i : (int64_t)sv.as.f);
+    vm->sp[-1] = Q_INT(Q_IS_INT(ev) ? ev.as.i : (int64_t)ev.as.f);
+    DISPATCH();
+}
 L_HALT: return Q_NIL;
 
 L_UNWIND:
