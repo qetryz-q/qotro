@@ -1297,7 +1297,8 @@ static QVal qbi_slice(QVM *vm, int argc, QVal *args) {
     if (Q_IS_OBJ_TYPE(args[0], QOBJ_ARR)) {
         QObjArr *a = (QObjArr *)args[0].as.o;
         if (argc < 3) e = a->len;
-        if (s < 0) s = 0; if (e > a->len) e = a->len;
+        if (s < 0) s = 0;
+        if (e > a->len) e = a->len;
         for (int64_t i = s; i < e; i++) q_arr_push(vm, out, a->data[i]);
     } else if (Q_IS_OBJ_TYPE(args[0], QOBJ_STR)) {
         QObjStr *st = (QObjStr *)args[0].as.o;
@@ -1891,7 +1892,8 @@ static QVal q_send_http_resp(int rid, int status, const char *ct, const char *bo
 #else
         ssize_t n = send(fd, hdr + sent, (size_t)hlen - sent, 0);
 #endif
-        if (n <= 0) break; sent += (size_t)n;
+        if (n <= 0) break;
+        sent += (size_t)n;
     }
     sent = 0;
     while (sent < blen) {
@@ -1900,7 +1902,8 @@ static QVal q_send_http_resp(int rid, int status, const char *ct, const char *bo
 #else
         ssize_t n = send(fd, body + sent, blen - sent, 0);
 #endif
-        if (n <= 0) break; sent += (size_t)n;
+        if (n <= 0) break;
+        sent += (size_t)n;
     }
     q_close_sock(fd);
     q_reqs[rid].open = 0;
@@ -1999,8 +2002,10 @@ static QVal qbi_win_open(QVM *vm, int argc, QVal *args) {
     if (!q_check_pure(vm, "win_open")) return Q_BOOL(0);
     int w = (int)q_arg_i(argc, args, 0, 640), h = (int)q_arg_i(argc, args, 1, 480);
     const char *title = q_arg_s(vm, argc, args, 2)->data;
-    if (w < 16) w = 16; if (w > 2560) w = 2560;
-    if (h < 16) h = 16; if (h > 1440) h = 1440;
+    if (w < 16) w = 16;
+    if (w > 2560) w = 2560;
+    if (h < 16) h = 16;
+    if (h > 1440) h = 1440;
     free(q_win_fb); q_win_fb = (uint32_t *)calloc((size_t)w * (size_t)h, sizeof(uint32_t));
     q_win_w = w; q_win_h = h;
     memset(q_keys, 0, sizeof(q_keys)); memset(q_keys_prev, 0, sizeof(q_keys_prev));
@@ -2079,7 +2084,8 @@ static QVal qbi_win_text(QVM *vm, int argc, QVal *args) {
     int cx = (int)q_arg_f(argc, args, 0, 0), y = (int)q_arg_f(argc, args, 1, 0);
     const char *s = q_arg_s(vm, argc, args, 2)->data;
     int scale = (int)q_arg_i(argc, args, 3, 2);
-    if (scale < 1) scale = 1; if (scale > 16) scale = 16;
+    if (scale < 1) scale = 1;
+    if (scale > 16) scale = 16;
     for (; *s; s++) {
         int ch = (unsigned char)*s;
         if (ch >= 'a' && ch <= 'z') ch -= 32;

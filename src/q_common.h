@@ -1,6 +1,8 @@
 #ifndef Q_COMMON_H
 #define Q_COMMON_H
 
+#include <stdint.h>
+
 #ifdef _WIN32
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0600
