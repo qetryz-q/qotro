@@ -6,13 +6,13 @@
   <img src="./assets/logo.png" width="130" alt="Логотип Q'otro">
 </picture>
 
-# Q'otro v1.1 — Полное руководство по программированию
+# Q'otro v1.2 — Полное руководство по программированию
 
 <p>
   <a href="./README.md"><img src="https://img.shields.io/badge/←_README-Главная-3f3f46?style=for-the-badge&labelColor=18181b" alt="README"></a>
   <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/EN_English-Переключить-3f3f46?style=for-the-badge&labelColor=18181b" alt="English"></a>
   <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/RU_Русский-Активен-f4f4f5?style=for-the-badge&labelColor=18181b" alt="Русский"></a>
-  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.1.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.1.0"></a>
+  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.2.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.2.0"></a>
   <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/WEB_Интерактивный_UI-Онлайн--гайд-f4f4f5?style=for-the-badge&labelColor=18181b" alt="Interactive Web Guide"></a>
 </p>
 
@@ -578,7 +578,7 @@ guard {
 
 ## 12. Честная многопоточность и каналы
 
-Q'otro v1.1 запускает **настоящие потоки ОС** с изолированными VM/ARM64 JIT и потокобезопасными FIFO-каналами.
+Q'otro v1.2 запускает **настоящие потоки ОС** с изолированными VM/ARM64 JIT и потокобезопасными FIFO-каналами.
 
 | Функция | Назначение |
 | :--- | :--- |
@@ -636,13 +636,16 @@ link "std/test.qo"
 | `std/collections.qo` | `reverse`, `unique`, `flatten`, `chunk`, `take`, `drop`, `count_by`, `group_by`, `range_step`, `merge_maps`, `entries`, `from_entries` |
 | `std/crypto.qo` | `fnv1a`, `djb2`, `hex_encode`, `hex_decode`, `base64_encode`, `base64_decode`, `xor_cipher` |
 | `std/test.qo` | `assert_eq`, `assert_true`, `assert_fault`, `test_summary` |
+| `std/regex.qo` | `regex_compile`, `Regex::test`, `Regex::find`, `Regex::find_all`, `regex_replace`, `regex_split`, `regex_full_match` |
+| `std/time.qo` | `now_unix`, `now_ms`, `now_ns`, `format_iso_utc`, `is_leap_year`, `days_in_month`, `format_duration`, `stopwatch_start` |
+| `std/ui.qo` | `ui_ctx`, `ui_begin`, `ui_end`, `ui_panel`, `ui_label`, `ui_button`, `ui_checkbox`, `ui_slider`, `ui_progress`, `ui_textbox` |
 
 ```qotro
 link "std/crypto.qo"
 link "std/test.qo"
 
-encoded := base64_encode("Q'otro v1.1")
-assert_eq("b64 roundtrip", base64_decode(encoded), "Q'otro v1.1")
+encoded := base64_encode("Q'otro v1.2")
+assert_eq("b64 roundtrip", base64_decode(encoded), "Q'otro v1.2")
 assert_true("fnv1a non-zero", fnv1a("hello") != 0)
 assert_fault("trap check", q'() { fault "boom" })
 test_summary()
@@ -661,7 +664,11 @@ test_summary()
 | **Математика (64-бит C)** | `abs`, `min`, `max`, `clamp`, `sqrt`, `sin`, `cos`, `tan`, `atan2`, `pow`, `exp`, `log`, `floor`, `ceil`, `round`, `mes`, `ames`, `rand` |
 | **Биты и байты** | `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `bit_shl`, `bit_shr`, `ord`, `chr`, `str_bytes`, `bytes_str` |
 | **2D графика** | `rgb`, `win_open`, `win_poll`, `win_clear`, `win_color`, `win_pixel`, `win_rect`, `win_circle`, `win_line`, `win_text`, `win_present`, `win_save`, `key_down`, `mouse_x`, `mouse_y`, `mouse_down`, `app_window` |
-| **Система и GC** | `exec`, `args`, `env`, `time_ms`, `sleep`, `gc_collect`, `gc_stats` |
+| **Bytes и C FFI** | `bytes`, `bytes_len`, `bytes_push`, `bytes_slice`, `bytes_get/set_u16/u32/i64/f32_le/be`, `bytes_to_hex`, `bytes_ptr`, `ffi_open`, `ffi_sym`, `ffi_bind`, `ffi_call`, `ffi_close` |
+| **TCP/UDP, WebSocket и TLS** | `tcp_listen`, `tcp_accept`, `tcp_connect`, `tcp_send`, `tcp_recv`, `udp_bind`, `udp_send_to`, `udp_recv_from`, `ws_listen`, `ws_accept`, `ws_connect`, `ws_send`, `ws_recv`, `tls_available`, `tls_connect` |
+| **Подпроцессы, Regex, Time и ZIP** | `proc_spawn`, `proc_write`, `proc_read_stdout`, `proc_read_stderr`, `proc_wait`, `proc_run`, `regex_match`, `regex_find`, `regex_replace`, `time_unix`, `time_utc`, `crc32`, `deflate_*`, `gzip_*`, `zip_*` |
+| **Аудио, PNG/BMP, ввод и десктоп** | `sfx_tone`, `sfx_play`, `audio_encode_wav`, `audio_write_wav`, `img_new`, `img_load_png`, `img_save_png`, `img_load_bmp`, `win_blit`, `win_clip`, `win_measure_text`, `frame_begin`, `delta_time`, `fps`, `key_pressed`, `key_char`, `mouse_wheel`, `clipboard_get/set`, `dialog_open_file/save_file` |
+| **Система и GC** | `exec`, `args`, `env`, `time_ms`, `sleep`, `select`, `chan_len`, `chan_closed`, `gc_collect`, `gc_stats` |
 
 ### Пример JSON + KV БД + GC
 
@@ -806,7 +813,7 @@ srv := http_listen(8080)
                 | "/" => {
                     http_send(req, "application/json", json_stringify({
                         service: "Q'otro API",
-                        version: "1.1.0",
+                        version: "1.2.0",
                         status: "ok"
                     }))
                 }
@@ -841,6 +848,6 @@ srv := http_listen(8080)
   <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/WEB_Интерактивный_UI-Онлайн--гайд-f4f4f5?style=for-the-badge&labelColor=18181b" alt="Interactive Guide"></a>
 </p>
 
-<sub><b>Q'otro v1.1.0</b> · Полное руководство на русском языке</sub>
+<sub><b>Q'otro v1.2.0</b> · Полное руководство на русском языке</sub>
 
 </div>

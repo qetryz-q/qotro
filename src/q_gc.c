@@ -52,6 +52,71 @@ static QObjStr *q_str_cat(QVM *vm, QObjStr *a, QObjStr *b) {
     return st;
 }
 
+static QObjBytes *q_bytes_new(QVM *vm, int64_t len) {
+    if (len < 0) len = 0;
+    QObjBytes *b = (QObjBytes *)q_gc_alloc(vm, sizeof(QObjBytes), QOBJ_BYTES);
+    b->len = len;
+    b->cap = len;
+    b->external = 0;
+    if (len > 0) {
+        b->data = (uint8_t *)calloc((size_t)len, 1);
+        if (!b->data) { perror("calloc"); exit(1); }
+        vm->gc_bytes += (size_t)len;
+    }
+    return b;
+}
+
+static QObjBytes *q_bytes_from_data(QVM *vm, const uint8_t *data, int64_t len) {
+    if (len < 0) len = 0;
+    QObjBytes *b = (QObjBytes *)q_gc_alloc(vm, sizeof(QObjBytes), QOBJ_BYTES);
+    b->len = len;
+    b->cap = len;
+    b->external = 0;
+    if (len > 0) {
+        b->data = (uint8_t *)malloc((size_t)len);
+        if (!b->data) { perror("malloc"); exit(1); }
+        if (data) memcpy(b->data, data, (size_t)len);
+        else memset(b->data, 0, (size_t)len);
+        vm->gc_bytes += (size_t)len;
+    }
+    return b;
+}
+
+static QObjBytes *q_bytes_from_ptr(QVM *vm, uint8_t *ptr, int64_t len) {
+    if (len < 0) len = 0;
+    QObjBytes *b = (QObjBytes *)q_gc_alloc(vm, sizeof(QObjBytes), QOBJ_BYTES);
+    b->data = ptr;
+    b->len = ptr ? len : 0;
+    b->cap = b->len;
+    b->external = 1;
+    return b;
+}
+
+static void q_bytes_reserve(QVM *vm, QObjBytes *b, int64_t need) {
+    if (b->external || need <= b->cap) return;
+    int64_t old_cap = b->cap;
+    int64_t ncap = old_cap < 16 ? 16 : old_cap * 2;
+    while (ncap < need) ncap *= 2;
+    uint8_t *nd = (uint8_t *)realloc(b->data, (size_t)ncap);
+    if (!nd) { perror("realloc"); exit(1); }
+    b->data = nd;
+    b->cap = ncap;
+    vm->gc_bytes += (size_t)(ncap - old_cap);
+}
+
+static void q_bytes_push(QVM *vm, QObjBytes *b, uint8_t byte) {
+    if (b->external) return;
+    q_bytes_reserve(vm, b, b->len + 1);
+    b->data[b->len++] = byte;
+}
+
+static void q_bytes_append_raw(QVM *vm, QObjBytes *b, const uint8_t *src, int64_t n) {
+    if (b->external || n <= 0 || !src) return;
+    q_bytes_reserve(vm, b, b->len + n);
+    memcpy(b->data + b->len, src, (size_t)n);
+    b->len += n;
+}
+
 static QObjArr *q_arr_new(QVM *vm, int64_t cap) {
     if (cap < 0) cap = 0;
     QObjArr *a = (QObjArr *)q_gc_alloc(vm, sizeof(QObjArr), QOBJ_ARR);
@@ -432,7 +497,19 @@ static void q_gc_mark_obj(QObj *o) {
         }
         case QOBJ_CHAN:
         case QOBJ_THREAD:
+        case QOBJ_BYTES:
             break;
+        case QOBJ_FFI_LIB: {
+            QObjFfiLib *lib = (QObjFfiLib *)o;
+            q_gc_mark_obj((QObj *)lib->path);
+            break;
+        }
+        case QOBJ_FFI_FN: {
+            QObjFfiFn *fn = (QObjFfiFn *)o;
+            q_gc_mark_obj((QObj *)fn->lib);
+            q_gc_mark_obj((QObj *)fn->name);
+            break;
+        }
     }
 }
 
@@ -524,6 +601,21 @@ static size_t q_gc_free_obj(QObj *o) {
             freed = sizeof(QObjThread);
             break;
         }
+        case QOBJ_BYTES: {
+            QObjBytes *b = (QObjBytes *)o;
+            freed = sizeof(QObjBytes) + (b->external ? 0 : (size_t)b->cap);
+            if (!b->external) free(b->data);
+            break;
+        }
+        case QOBJ_FFI_LIB: {
+            QObjFfiLib *lib = (QObjFfiLib *)o;
+            q_ffi_lib_free_handle(lib);
+            freed = sizeof(QObjFfiLib);
+            break;
+        }
+        case QOBJ_FFI_FN:
+            freed = sizeof(QObjFfiFn);
+            break;
     }
     free(o);
     return freed;
@@ -587,6 +679,7 @@ static int q_val_truthy(QVal v) {
             if (v.as.o->type == QOBJ_ARR) return ((QObjArr *)v.as.o)->len > 0;
             if (v.as.o->type == QOBJ_TUPLE) return ((QObjTuple *)v.as.o)->len > 0;
             if (v.as.o->type == QOBJ_MAP) return ((QObjMap *)v.as.o)->len > 0;
+            if (v.as.o->type == QOBJ_BYTES) return ((QObjBytes *)v.as.o)->len > 0;
             return 1;
         }
     }
@@ -606,6 +699,12 @@ static int q_val_equal(QVal a, QVal b) {
     if (!oa || !ob || oa->type != ob->type) return 0;
     switch (oa->type) {
         case QOBJ_STR: return q_str_eq((QObjStr *)oa, (QObjStr *)ob);
+        case QOBJ_BYTES: {
+            QObjBytes *x = (QObjBytes *)oa, *y = (QObjBytes *)ob;
+            if (x->len != y->len) return 0;
+            if (x->len == 0) return 1;
+            return memcmp(x->data, y->data, (size_t)x->len) == 0;
+        }
         case QOBJ_ARR: {
             QObjArr *x = (QObjArr *)oa, *y = (QObjArr *)ob;
             if (x->len != y->len) return 0;
@@ -655,9 +754,12 @@ static const char *q_val_typeof(QVal v) {
                 case QOBJ_CLOSURE:
                 case QOBJ_BUILTIN:
                 case QOBJ_COMPOSED:
-                case QOBJ_BOUND_METHOD: return "fn";
+                case QOBJ_BOUND_METHOD:
+                case QOBJ_FFI_FN:       return "fn";
                 case QOBJ_CHAN:         return "chan";
                 case QOBJ_THREAD:       return "thread";
+                case QOBJ_BYTES:        return "bytes";
+                case QOBJ_FFI_LIB:      return "ffi_lib";
                 default:                return "obj";
             }
     }
@@ -818,6 +920,26 @@ static void qsb_fmt_val(QSB *sb, QVal v, int quote_nested, int depth) {
                 case QOBJ_THREAD:
                     qsb_adds(sb, "<thread>");
                     break;
+                case QOBJ_BYTES: {
+                    QObjBytes *b = (QObjBytes *)o;
+                    int n = snprintf(tmp, sizeof(tmp), "<bytes len=%" PRId64 ">", b->len);
+                    qsb_add(sb, tmp, (size_t)n);
+                    break;
+                }
+                case QOBJ_FFI_LIB: {
+                    QObjFfiLib *lib = (QObjFfiLib *)o;
+                    qsb_adds(sb, "<ffi_lib ");
+                    if (lib->path) qsb_add(sb, lib->path->data, (size_t)lib->path->len);
+                    qsb_add(sb, ">", 1);
+                    break;
+                }
+                case QOBJ_FFI_FN: {
+                    QObjFfiFn *fn = (QObjFfiFn *)o;
+                    qsb_adds(sb, "<ffi_fn ");
+                    if (fn->name) qsb_add(sb, fn->name->data, (size_t)fn->name->len);
+                    qsb_add(sb, ">", 1);
+                    break;
+                }
                 default:
                     qsb_adds(sb, "<obj>");
                     break;
@@ -861,9 +983,11 @@ static int q_type_matches(QVal v, QTypeSpec spec) {
         case QTYPE_MAP:   return Q_IS_OBJ_TYPE(v, QOBJ_MAP);
         case QTYPE_RANGE: return Q_IS_OBJ_TYPE(v, QOBJ_RANGE);
         case QTYPE_NIL:   return Q_IS_NIL(v);
+        case QTYPE_BYTES: return Q_IS_OBJ_TYPE(v, QOBJ_BYTES);
         case QTYPE_FN:
             return Q_IS_OBJ_TYPE(v, QOBJ_CLOSURE) || Q_IS_OBJ_TYPE(v, QOBJ_BUILTIN) ||
-                   Q_IS_OBJ_TYPE(v, QOBJ_COMPOSED) || Q_IS_OBJ_TYPE(v, QOBJ_BOUND_METHOD);
+                   Q_IS_OBJ_TYPE(v, QOBJ_COMPOSED) || Q_IS_OBJ_TYPE(v, QOBJ_BOUND_METHOD) ||
+                   Q_IS_OBJ_TYPE(v, QOBJ_FFI_FN);
         case QTYPE_FORM:
             return Q_IS_OBJ_TYPE(v, QOBJ_INSTANCE) &&
                    spec.form_name &&

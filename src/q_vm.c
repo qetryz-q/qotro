@@ -47,6 +47,13 @@ static QVal q_bin_op(QVM *vm, int op, QVal a, QVal b) {
                 for (int64_t i = 0; i < y->len; i++) q_arr_push(vm, out, y->data[i]);
                 return Q_OBJ(out);
             }
+            if (Q_IS_OBJ_TYPE(a, QOBJ_BYTES) && Q_IS_OBJ_TYPE(b, QOBJ_BYTES)) {
+                QObjBytes *x = (QObjBytes *)a.as.o, *y = (QObjBytes *)b.as.o;
+                QObjBytes *out = q_bytes_new(vm, x->len + y->len);
+                if (x->len > 0) memcpy(out->data, x->data, (size_t)x->len);
+                if (y->len > 0) memcpy(out->data + x->len, y->data, (size_t)y->len);
+                return Q_OBJ(out);
+            }
             q_vm_raise_str(vm, "Type error: cannot apply '+' to %s and %s", q_val_typeof(a), q_val_typeof(b));
             return Q_NIL;
         case QOP_SUB:
@@ -152,6 +159,13 @@ static QVal q_index_get_val(QVM *vm, QVal obj, QVal idx) {
         if (i < 0 || i >= s->len) return Q_OBJ(q_str_cstr(vm, ""));
         return Q_OBJ(q_str_new(vm, s->data + i, 1));
     }
+    if (Q_IS_OBJ_TYPE(obj, QOBJ_BYTES)) {
+        QObjBytes *b = (QObjBytes *)obj.as.o;
+        int64_t i = Q_IS_INT(idx) ? idx.as.i : -1;
+        if (i < 0) i += b->len;
+        if (i < 0 || i >= b->len) return Q_NIL;
+        return Q_INT((int64_t)b->data[i]);
+    }
     if (Q_IS_OBJ_TYPE(obj, QOBJ_MAP)) {
         QObjStr *k = q_val_to_str(vm, idx, 0);
         QVal out = Q_NIL;
@@ -169,6 +183,15 @@ static void q_index_set_val(QVM *vm, QVal obj, QVal idx, QVal val) {
         if (i < 0) i += a->len;
         if (i < 0 || i >= a->len) { q_vm_raise_str(vm, "Index error: array index %" PRId64 " out of bounds (len %" PRId64 ")", i, a->len); return; }
         a->data[i] = val;
+        return;
+    }
+    if (Q_IS_OBJ_TYPE(obj, QOBJ_BYTES)) {
+        QObjBytes *b = (QObjBytes *)obj.as.o;
+        int64_t i = Q_IS_INT(idx) ? idx.as.i : -1;
+        if (i < 0) i += b->len;
+        if (i < 0 || i >= b->len) { q_vm_raise_str(vm, "Index error: bytes index %" PRId64 " out of bounds (len %" PRId64 ")", i, b->len); return; }
+        int64_t v = Q_IS_INT(val) ? val.as.i : (Q_IS_FLOAT(val) ? (int64_t)val.as.f : 0);
+        b->data[i] = (uint8_t)(v & 0xFF);
         return;
     }
     if (Q_IS_OBJ_TYPE(obj, QOBJ_MAP)) {
@@ -317,9 +340,16 @@ static QVal q_call_closure(QVM *vm, QObjClosure *cl, int argc, QVal *args) {
         vm->frame_argc[fid] = argc;
         if (is_pure) vm->pure_depth++;
 
+        uint64_t prof_t0 = 0;
+        if (vm->profile_mode) {
+            vm->prof_child_ns[fid] = 0;
+            prof_t0 = q_raw_time_ns();
+        }
+        p->jit_calls++;
+
         QVal out = Q_NIL;
-#if defined(__aarch64__)
-        if (vm->use_jit && !p->jit_failed) {
+#if defined(__aarch64__) || defined(__x86_64__) || defined(_M_X64)
+        if (vm->use_jit && !p->jit_failed && (vm->jit_eager || p->jit_code != NULL || p->jit_calls >= 4)) {
             vm->frames[fid].is_jit = 1;
             if (!q_jit_exec_closure(vm, cl, base, &out)) {
                 vm->frames[fid].is_jit = 0;
@@ -331,6 +361,15 @@ static QVal q_call_closure(QVM *vm, QObjClosure *cl, int argc, QVal *args) {
 #else
         out = q_vm_exec_frame(vm, cl, base);
 #endif
+
+        if (vm->profile_mode) {
+            uint64_t dt_ns = q_raw_time_ns() - prof_t0;
+            uint64_t child_ns = vm->prof_child_ns[fid];
+            p->prof_calls++;
+            p->prof_total_ns += dt_ns;
+            p->prof_self_ns += (dt_ns > child_ns) ? (dt_ns - child_ns) : 0;
+            if (fid > 0) vm->prof_child_ns[fid - 1] += dt_ns;
+        }
 
         if (is_pure) vm->pure_depth--;
         q_close_upvalues(vm, base);
@@ -389,6 +428,8 @@ static QVal q_call_val(QVM *vm, QVal callee, int argc, QVal *args) {
             if (!bi->is_pure && !q_check_pure(vm, bi->name->data)) return Q_NIL;
             return bi->fn(vm, argc, args);
         }
+        case QOBJ_FFI_FN:
+            return q_ffi_call_fn(vm, (QObjFfiFn *)o, argc, args);
         case QOBJ_COMPOSED: {
             QObjComposed *c = (QObjComposed *)o;
             QVal mid = q_call_val(vm, c->first, argc, args);
@@ -456,7 +497,8 @@ static void q_iter_init_slot(QVM *vm, QVal *slot, QVal iterable) {
         st->items[2] = Q_OBJ(keys);
     } else if (!Q_IS_OBJ(iterable) ||
                (iterable.as.o->type != QOBJ_ARR && iterable.as.o->type != QOBJ_TUPLE &&
-                iterable.as.o->type != QOBJ_RANGE && iterable.as.o->type != QOBJ_STR)) {
+                iterable.as.o->type != QOBJ_RANGE && iterable.as.o->type != QOBJ_STR &&
+                iterable.as.o->type != QOBJ_BYTES)) {
         q_vm_raise_str(vm, "Type error: cannot iterate over '%s'", q_val_typeof(iterable));
         return;
     }
@@ -498,6 +540,14 @@ static int q_iter_next_slot(QVM *vm, QVal *iter_slot, QVal *idx_slot, QVal *val_
         if (pos >= s->len) return 0;
         *idx_slot = Q_INT(pos);
         *val_slot = Q_OBJ(q_str_new(vm, s->data + pos, 1));
+        st->items[1] = Q_INT(pos + 1);
+        return 1;
+    }
+    if (Q_IS_OBJ_TYPE(src, QOBJ_BYTES)) {
+        QObjBytes *b = (QObjBytes *)src.as.o;
+        if (pos >= b->len) return 0;
+        *idx_slot = Q_INT(pos);
+        *val_slot = Q_INT((int64_t)b->data[pos]);
         st->items[1] = Q_INT(pos + 1);
         return 1;
     }
@@ -1000,6 +1050,11 @@ static void q_vm_init(QVM *vm) {
 
     q_register_builtins(vm);
     q_register_thread_builtins(vm);
+    q_register_ffi_builtins(vm);
+    q_register_net_builtins(vm);
+    q_register_sys_builtins(vm);
+    q_register_zip_builtins(vm);
+    q_register_media_builtins(vm);
 }
 
 static void q_vm_free(QVM *vm) {
@@ -1024,4 +1079,40 @@ static void q_vm_free(QVM *vm) {
         free(vm->vfs->entries);
         free(vm->vfs);
     }
+}
+
+static void q_print_profile_report(QVM *vm) {
+    int n = 0;
+    QObjProto **list = (QObjProto **)malloc((size_t)(vm->proto_count + 1) * sizeof(QObjProto *));
+    if (!list) return;
+    uint64_t total_self = 0;
+    for (int i = 0; i < vm->proto_count; i++) {
+        QObjProto *p = vm->protos[i];
+        if (p && p->prof_calls > 0) {
+            list[n++] = p;
+            total_self += p->prof_self_ns;
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        for (int j = i + 1; j < n; j++) {
+            if (list[j]->prof_self_ns > list[i]->prof_self_ns) {
+                QObjProto *t = list[i]; list[i] = list[j]; list[j] = t;
+            }
+        }
+    }
+    printf("\n=== Q'otro Profiler Report ===\n");
+    printf("%-28s %10s %10s %10s %10s %6s %s\n",
+           "Function", "Calls", "Self(ms)", "Total(ms)", "Avg(us)", "Self%", "Tier");
+    for (int i = 0; i < n; i++) {
+        QObjProto *p = list[i];
+        const char *nm = (p->name && p->name->data[0]) ? p->name->data : "<main>";
+        double self_ms = (double)p->prof_self_ns / 1e6;
+        double tot_ms = (double)p->prof_total_ns / 1e6;
+        double avg_us = (double)p->prof_total_ns / (double)p->prof_calls / 1e3;
+        double pct = total_self > 0 ? (100.0 * (double)p->prof_self_ns / (double)total_self) : 0.0;
+        const char *tier = p->jit_code ? "JIT" : "VM";
+        printf("%-28.28s %10llu %10.3f %10.3f %10.2f %5.1f%% %s\n",
+               nm, (unsigned long long)p->prof_calls, self_ms, tot_ms, avg_us, pct, tier);
+    }
+    free(list);
 }

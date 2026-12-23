@@ -1,0 +1,53 @@
+;; Q'otro Standard Library — Time & Date Module (v1.2)
+
+SEC_MIN  ::= 60
+SEC_HOUR ::= 3600
+SEC_DAY  ::= 86400
+
+q'(year: int) <pure> : bool => (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0) => is_leap_year
+
+q'(year: int, month: int) <pure> : int {
+    ?? month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => { ^ 31 }
+        4 | 6 | 9 | 11 => { ^ 30 }
+        2 => { ? is_leap_year(year) { ^ 29 } ! { ^ 28 } }
+        _ => { ^ 0 }
+    }
+} => days_in_month
+
+q'() : int => time_unix() => now_unix
+q'() : int => time_unix_ms() => now_ms
+q'() : int => time_mono_ns() => mono_ns
+
+q'(ts: int = -1) : str {
+    t := ts
+    ? t < 0 { t = time_unix() }
+    ^ time_format(t, "%Y-%m-%dT%H:%M:%SZ", true)
+} => format_iso_utc
+
+q'(ts: int = -1) : str {
+    t := ts
+    ? t < 0 { t = time_unix() }
+    ^ time_format(t, "%Y-%m-%d %H:%M:%S", false)
+} => format_local
+
+q'(ms: int) <pure> : str {
+    ? ms < 1000 { ^ "${ms}ms" }
+    secs := ms / 1000
+    rem_ms := ms % 1000
+    ? secs < 60 { ^ "${secs}.${rem_ms}s" }
+    mins := secs / 60
+    rem_s := secs % 60
+    ? mins < 60 { ^ "${mins}m ${rem_s}s" }
+    hrs := mins / 60
+    rem_m := mins % 60
+    ^ "${hrs}h ${rem_m}m ${rem_s}s"
+} => format_duration
+
+form Stopwatch {
+    start_ns: int
+}
+
+q'() => Stopwatch(time_mono_ns()) => stopwatch_start
+q'(self: Stopwatch) : float => (time_mono_ns() - self.start_ns) / 1000000.0 => Stopwatch::elapsed_ms
+q'(self: Stopwatch) : int => time_mono_ns() - self.start_ns => Stopwatch::elapsed_ns

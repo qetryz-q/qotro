@@ -1,4 +1,4 @@
-/* Q'otro v1.1.0 — Standalone Programming Language (Unity Build Entrypoint) */
+/* Q'otro v1.2.0 — Standalone Programming Language (Unity Build Entrypoint) */
 
 #include "q_common.h"
 #include "q_gc.c"
@@ -11,8 +11,14 @@
 #include "q_vm.c"
 #include "q_jit.c"
 #include "q_thread.c"
+#include "q_ffi.c"
+#include "q_net.c"
+#include "q_sys.c"
+#include "q_zip.c"
+#include "q_media.c"
 #include "q_bundle.c"
 #include "q_lsp.c"
+#include "q_pkg.c"
 
 static int q_exec_source(QVM *vm, const char *path, const char *src_buf, size_t len, int compile_only) {
     int fid = q_register_source(vm, path, src_buf, len);
@@ -205,9 +211,14 @@ int main(int argc, char **argv) {
         if (argc < 3) { fprintf(stderr, "Usage: qotro build <app.qo> [-o output] [--asset file ...]\n"); return 1; }
         return q_cmd_build(argv[0], argc, argv);
     }
+    if (argc >= 2 && !strcmp(argv[1], "pkg")) {
+        return q_cmd_pkg(argc, argv);
+    }
     if (argc >= 2 && (!strcmp(argv[1], "--version") || !strcmp(argv[1], "-v"))) {
 #if defined(__aarch64__)
         printf("Q'otro %s (aarch64 JIT)\n", QOTRO_VERSION);
+#elif defined(__x86_64__) || defined(_M_X64)
+        printf("Q'otro %s (x86_64 JIT)\n", QOTRO_VERSION);
 #elif defined(_WIN32)
         printf("Q'otro %s (Windows VM)\n", QOTRO_VERSION);
 #else
@@ -224,19 +235,20 @@ int main(int argc, char **argv) {
 #endif
     }
 
-    int use_jit = 1, compile_only = 0;
+    int use_jit = 1, jit_eager = 0, compile_only = 0, profile_mode = 0;
     const char *path = NULL;
     int path_idx = -1;
     for (int i = 1; i < argc; i++) {
-        if (!path && !strcmp(argv[i], "--jit")) use_jit = 1;
-        else if (!path && !strcmp(argv[i], "--vm")) use_jit = 0;
+        if (!path && !strcmp(argv[i], "--jit")) { use_jit = 1; jit_eager = 1; }
+        else if (!path && !strcmp(argv[i], "--vm")) { use_jit = 0; jit_eager = 0; }
         else if (!path && !strcmp(argv[i], "check")) compile_only = 1;
+        else if (!path && !strcmp(argv[i], "profile")) profile_mode = 1;
         else if (!path && !strcmp(argv[i], "--repl")) return q_run_repl(use_jit);
         else if (!path) { path = argv[i]; path_idx = i; }
     }
     if (!path) {
         if (argc == 1) return q_run_repl(use_jit);
-        fprintf(stderr, "Usage: %s [--vm|--jit] <file.qo> [args...] | check <file.qo> | build <file.qo> [-o out] [--asset f] | lsp | --repl | update | --version\n", argv[0]);
+        fprintf(stderr, "Usage: %s [--vm|--jit] <file.qo> [args...] | check <file.qo> | profile <file.qo> | build <file.qo> [-o out] [--asset f] | pkg <init|add|install|list|remove> | lsp | --repl | update | --version\n", argv[0]);
         return 1;
     }
 
@@ -251,11 +263,14 @@ int main(int argc, char **argv) {
 
     QVM vm; q_vm_init(&vm);
     vm.use_jit = use_jit;
+    vm.jit_eager = jit_eager;
+    vm.profile_mode = profile_mode;
     if (path_idx >= 0 && path_idx + 1 < argc) {
         vm.script_argc = argc - (path_idx + 1);
         vm.script_argv = &argv[path_idx + 1];
     }
     int rc = q_exec_source(&vm, path, buf, nr, compile_only);
+    if (profile_mode && rc == 0) q_print_profile_report(&vm);
     q_vm_free(&vm);
     free(buf);
     return rc;

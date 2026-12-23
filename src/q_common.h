@@ -24,6 +24,10 @@ static inline void q_mutex_unlock(q_mutex_t *m) { LeaveCriticalSection(m); }
 static inline void q_mutex_destroy(q_mutex_t *m) { DeleteCriticalSection(m); }
 static inline void q_cond_init(q_cond_t *c) { InitializeConditionVariable(c); }
 static inline void q_cond_wait(q_cond_t *c, q_mutex_t *m) { SleepConditionVariableCS(c, m, INFINITE); }
+static inline int q_cond_timedwait(q_cond_t *c, q_mutex_t *m, int64_t ms) {
+    if (ms < 0) { SleepConditionVariableCS(c, m, INFINITE); return 1; }
+    return SleepConditionVariableCS(c, m, (DWORD)ms) ? 1 : 0;
+}
 static inline void q_cond_signal(q_cond_t *c) { WakeConditionVariable(c); }
 static inline void q_cond_broadcast(q_cond_t *c) { WakeAllConditionVariable(c); }
 static inline void q_cond_destroy(q_cond_t *c) { (void)c; }
@@ -59,6 +63,15 @@ static inline void q_mutex_unlock(q_mutex_t *m) { pthread_mutex_unlock(m); }
 static inline void q_mutex_destroy(q_mutex_t *m) { pthread_mutex_destroy(m); }
 static inline void q_cond_init(q_cond_t *c) { pthread_cond_init(c, NULL); }
 static inline void q_cond_wait(q_cond_t *c, q_mutex_t *m) { pthread_cond_wait(c, m); }
+static inline int q_cond_timedwait(q_cond_t *c, q_mutex_t *m, int64_t ms) {
+    if (ms < 0) { pthread_cond_wait(c, m); return 1; }
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_sec += (time_t)(ms / 1000);
+    ts.tv_nsec += (long)((ms % 1000) * 1000000LL);
+    if (ts.tv_nsec >= 1000000000L) { ts.tv_sec += 1; ts.tv_nsec -= 1000000000L; }
+    return pthread_cond_timedwait(c, m, &ts) == 0 ? 1 : 0;
+}
 static inline void q_cond_signal(q_cond_t *c) { pthread_cond_signal(c); }
 static inline void q_cond_broadcast(q_cond_t *c) { pthread_cond_broadcast(c); }
 static inline void q_cond_destroy(q_cond_t *c) { pthread_cond_destroy(c); }
@@ -77,7 +90,7 @@ static inline void q_cond_destroy(q_cond_t *c) { pthread_cond_destroy(c); }
 #include <setjmp.h>
 #include <errno.h>
 
-#define QOTRO_VERSION "1.1.0"
+#define QOTRO_VERSION "1.2.0"
 
 /* ===== VALUE REPRESENTATION (16-BYTE TAGGED QVal) ===== */
 
@@ -141,7 +154,10 @@ typedef enum {
     QOBJ_COMPOSED,
     QOBJ_BOUND_METHOD,
     QOBJ_CHAN,
-    QOBJ_THREAD
+    QOBJ_THREAD,
+    QOBJ_BYTES,
+    QOBJ_FFI_LIB,
+    QOBJ_FFI_FN
 } QObjType;
 
 struct QObj {
@@ -161,7 +177,8 @@ typedef enum {
     QW_TUPLE,
     QW_MAP,
     QW_RANGE,
-    QW_CHAN
+    QW_CHAN,
+    QW_BYTES
 } QWireKind;
 
 typedef struct QSharedChan QSharedChan;
@@ -182,16 +199,25 @@ struct QWireVal {
     QSharedChan *chan;
 };
 
+typedef struct QSelectWaiter QSelectWaiter;
+struct QSelectWaiter {
+    q_mutex_t     *mu;
+    q_cond_t      *cv;
+    int           *notified;
+    QSelectWaiter *next;
+};
+
 struct QSharedChan {
-    q_mutex_t mu;
-    q_cond_t  cv;
-    int       refcount;
-    int       closed;
-    QWireVal *buf;
-    int64_t   head;
-    int64_t   tail;
-    int64_t   len;
-    int64_t   cap;
+    q_mutex_t      mu;
+    q_cond_t       cv;
+    int            refcount;
+    int            closed;
+    QWireVal      *buf;
+    int64_t        head;
+    int64_t        tail;
+    int64_t        len;
+    int64_t        cap;
+    QSelectWaiter *waiters;
 };
 
 struct QSharedThread {
@@ -228,6 +254,32 @@ typedef struct {
     uint64_t hash;
     char    *data;
 } QObjStr;
+
+typedef struct {
+    QObj     obj;
+    uint8_t *data;
+    int64_t  len;
+    int64_t  cap;
+    int      external;
+} QObjBytes;
+
+typedef struct {
+    QObj     obj;
+    void    *handle;
+    QObjStr *path;
+    int      closed;
+    int      is_self;
+} QObjFfiLib;
+
+typedef struct {
+    QObj        obj;
+    QObjFfiLib *lib;
+    QObjStr    *name;
+    void       *sym;
+    char        ret_type;
+    int         argc;
+    char        arg_types[8];
+} QObjFfiFn;
 
 typedef struct {
     QObj    obj;
@@ -277,6 +329,7 @@ typedef enum {
     QTYPE_RANGE,
     QTYPE_FN,
     QTYPE_NIL,
+    QTYPE_BYTES,
     QTYPE_FORM
 } QTypeTag;
 
@@ -358,10 +411,14 @@ struct QObjProto {
     int         child_len;
     int         child_cap;
 
-    /* ARM64 JIT cache */
+    /* Native JIT cache (ARM64 / x86-64) & profiler counters */
     void      *jit_code;
     size_t     jit_size;
     int        jit_failed;
+    int        jit_calls;
+    uint64_t   prof_calls;
+    uint64_t   prof_total_ns;
+    uint64_t   prof_self_ns;
 };
 
 typedef struct QObjUpval QObjUpval;
@@ -600,6 +657,11 @@ struct QVM {
 
     /* Embedded virtual FS */
     QVfs        *vfs;
+
+    /* Auto-JIT & profiler state */
+    int          jit_eager;
+    int          profile_mode;
+    uint64_t     prof_child_ns[Q_MAX_FRAMES];
 };
 
 _Static_assert(offsetof(QVM, rt) < 2048, "QVM.rt must be within ARM64 imm12");
@@ -615,6 +677,20 @@ static inline int64_t q_raw_time_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000LL);
+#endif
+}
+
+static inline uint64_t q_raw_time_ns(void) {
+#ifdef _WIN32
+    static LARGE_INTEGER f = {0};
+    LARGE_INTEGER now;
+    if (f.QuadPart == 0) QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&now);
+    return f.QuadPart > 0 ? (uint64_t)((double)now.QuadPart * 1000000000.0 / (double)f.QuadPart) : (uint64_t)GetTickCount64() * 1000000ULL;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 #endif
 }
 
@@ -706,6 +782,12 @@ static uint64_t q_hash_bytes(const char *s, size_t len);
 static QObjStr *q_str_new(QVM *vm, const char *s, int64_t len);
 static QObjStr *q_str_cstr(QVM *vm, const char *s);
 static QObjStr *q_str_cat(QVM *vm, QObjStr *a, QObjStr *b);
+static QObjBytes *q_bytes_new(QVM *vm, int64_t len);
+static QObjBytes *q_bytes_from_data(QVM *vm, const uint8_t *data, int64_t len);
+static QObjBytes *q_bytes_from_ptr(QVM *vm, uint8_t *ptr, int64_t len);
+static void q_bytes_reserve(QVM *vm, QObjBytes *b, int64_t need);
+static void q_bytes_push(QVM *vm, QObjBytes *b, uint8_t byte);
+static void q_bytes_append_raw(QVM *vm, QObjBytes *b, const uint8_t *src, int64_t n);
 static QObjArr *q_arr_new(QVM *vm, int64_t cap);
 static void q_arr_push(QVM *vm, QObjArr *a, QVal v);
 static QObjTuple *q_tuple_new(QVM *vm, int64_t len);
@@ -753,6 +835,7 @@ static void q_vm_exec_op(QVM *vm, QObjClosure *cl, int op, int32_t a1, int32_t a
 static QVal q_vm_run_closure(QVM *vm, QObjClosure *cl, int argc, QVal *args);
 static void q_vm_init(QVM *vm);
 static void q_vm_free(QVM *vm);
+static void q_print_profile_report(QVM *vm);
 static void q_close_upvalues(QVM *vm, QVal *last);
 
 static QObjChan *q_chan_obj_new(QVM *vm, QSharedChan *ch);
@@ -762,6 +845,17 @@ static void q_shared_thread_release(QSharedThread *th);
 
 /* q_thread.c */
 static void q_register_thread_builtins(QVM *vm);
+
+/* q_ffi.c */
+static void q_ffi_lib_free_handle(QObjFfiLib *lib);
+static QVal q_ffi_call_fn(QVM *vm, QObjFfiFn *fn, int argc, QVal *args);
+static void q_register_ffi_builtins(QVM *vm);
+
+/* q_net.c, q_sys.c, q_zip.c */
+static void q_register_net_builtins(QVM *vm);
+static void q_register_sys_builtins(QVM *vm);
+static void q_register_zip_builtins(QVM *vm);
+static void q_register_media_builtins(QVM *vm);
 
 /* q_bundle.c */
 static int q_get_self_path(const char *argv0, char *out, size_t cap);

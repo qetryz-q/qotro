@@ -212,6 +212,7 @@ static QTypeSpec qcomp_parse_typespec(QVM *vm, const char *tname) {
     else if (!strcmp(tname, "range")) s.tag = QTYPE_RANGE;
     else if (!strcmp(tname, "fn")) s.tag = QTYPE_FN;
     else if (!strcmp(tname, "nil")) s.tag = QTYPE_NIL;
+    else if (!strcmp(tname, "bytes")) s.tag = QTYPE_BYTES;
     else { s.tag = QTYPE_FORM; s.form_name = q_str_cstr(vm, tname); }
     return s;
 }

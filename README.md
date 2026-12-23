@@ -9,14 +9,14 @@
 # Q'otro
 
 **An transcendental, standalone programming language written in 100% pure C.**<br>
-Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Goto VM + Native ARM64 JIT · True Multithreading · Static Type Checker · Built-in LSP · Zero Python.
+Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Goto VM + Native ARM64 & x86-64 JIT · True Multithreading · C FFI · WebSockets · Audio/PNG/GUI · Package Manager · Zero Python.
 
 <p>
-  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.1.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.1.0"></a>
+  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.2.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.2.0"></a>
   <a href="https://github.com/qetryz-q/qotro/actions/workflows/build-windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/qetryz-q/qotro/build-windows.yml?branch=main&label=Windows%20Build&style=for-the-badge&labelColor=18181b&color=52525b&logo=windows&logoColor=white" alt="Windows Build"></a>
   <img src="https://img.shields.io/badge/Zero_Python-100%25_Pure_C-52525b?style=for-the-badge&labelColor=18181b&logo=c&logoColor=white" alt="Pure C">
-  <img src="https://img.shields.io/badge/VM_%2B_ARM64_JIT-Native_Speed-52525b?style=for-the-badge&labelColor=18181b" alt="VM + ARM64 JIT">
-  <img src="https://img.shields.io/badge/Tests-82%2F82_Passing-52525b?style=for-the-badge&labelColor=18181b" alt="Tests 82/82 Passing">
+  <img src="https://img.shields.io/badge/ARM64_%2B_x86--64_JIT-Auto--Tiered-52525b?style=for-the-badge&labelColor=18181b" alt="ARM64 + x86-64 JIT">
+  <img src="https://img.shields.io/badge/Tests-114%2F114_Passing-52525b?style=for-the-badge&labelColor=18181b" alt="Tests 114/114 Passing">
   <img src="https://img.shields.io/badge/Threads_%2B_LSP-Built--in-52525b?style=for-the-badge&labelColor=18181b" alt="Threads + LSP">
 </p>
 
@@ -31,7 +31,7 @@ Portal functions (`q'`) · Attributed signal I/O (`~>>` / `<<~`) · Computed Got
 
 ---
 
-Q'otro v1.1 ships in a single tiny C codebase with **zero external libraries** and **zero Python dependencies**. It pairs an unmistakable, non-Python portal syntax with serious systems engineering: a 64-bit tagged `QVal` runtime with Mark-and-Sweep GC, Computed Goto bytecode VM, native ARM64 JIT compiler with native `guard`/`trap`/`fault` unwinding, isolated OS-thread parallelism with FIFO channels (`go`/`await`/`chan`), compile-time static type checking (`qotro check`), a built-in JSON-RPC 2.0 LSP server (`qotro lsp`), a pure-Q'otro standard library (`std/`), raw C HTTP sockets (plus native **WinHTTP HTTPS** on Windows), built-in 2D graphics, persistent KV DB, and multi-file **QVFS** single-binary bundling.
+Q'otro v1.2 ships in a single tiny C codebase with **zero external compile-time libraries** and **zero Python dependencies**. It pairs an unmistakable portal syntax with full-stack systems engineering: a 64-bit tagged `QVal` runtime with Mark-and-Sweep GC, Computed Goto VM with hot-code auto-promotion to native **ARM64 and x86-64 JIT**, isolated OS threads with channels and `select`, mutable `Bytes` buffers and C FFI (`dlopen`/`LoadLibrary`), raw TCP/UDP sockets, RFC 6455 WebSockets, dynamic TLS, subprocess pipes, Thompson NFA regex, pure-C Deflate/Gzip/ZIP, zero-deps Audio/SFX synthesis, PNG/BMP codecs, Immediate-Mode GUI (`std/ui.qo`), clipboard & file dialogs, static type checking (`qotro check`), profiler (`qotro profile`), package manager (`qotro pkg`), built-in LSP (`qotro lsp`), and single-binary **QVFS** bundling.
 
 ## At a Glance
 
@@ -91,10 +91,12 @@ qotro --version
 ## CLI Usage
 
 ```sh
-qotro app.qo [args...]                          # run (static typecheck + ARM64 JIT on aarch64)
+qotro app.qo [args...]                          # run (VM default + auto-JIT on hot functions)
 qotro --vm app.qo                               # run on Computed Goto bytecode VM
-qotro --jit app.qo                              # force ARM64 JIT execution
+qotro --jit app.qo                              # force eager native ARM64 / x86-64 JIT
 qotro check app.qo                              # static type & syntax check without running
+qotro profile app.qo [args...]                  # run with function-level latency & tier profiler
+qotro pkg <init|add|install|list|remove>        # zero-deps package manager (qotro.toml + GitHub)
 qotro lsp                                       # built-in JSON-RPC 2.0 Language Server
 qotro build app.qo [-o app] [--asset data.txt]  # bundle link/std modules + assets into 1 executable
 qotro                                           # interactive multi-line REPL (q'~>)
@@ -106,7 +108,7 @@ qotro-studio                                    # launch Q'otro Studio IDE + /gu
 
 Unlike Python, Q'otro reads like a geometric signal protocol from another star system:
 
-| Glyph / Feature | Q'otro v1.1 Syntax |
+| Glyph / Feature | Q'otro v1.2 Syntax |
 | :--- | :--- |
 | Comments | `;; line comment` and nested `;* block *;` |
 | Bindings | `x := 10` (mutable), `PI ::= 3.14` (const), `x: int := 1`, `(a, b) := (1, 2)` |
@@ -118,7 +120,8 @@ Unlike Python, Q'otro reads like a geometric signal protocol from another star s
 | **5. Orbits / Loops (`@`)** | `@ cond { ... }`, `@ x <- 0..10 { ... }`, `@ (k, v) <- m { ... }`, `stop`, `skip` |
 | **6. Pipelines (`\|>` / `<\|` / `>>`)** | `5 \|> dbl \|> inc`, `dbl <\| 5`, `h := dbl >> inc` |
 | Forms & Methods | `form Vec2 { x: float = 0.0, y: float = 0.0 }` and `q'(self: Vec2 :: dx) { self.x += dx } => Vec2::move` |
-| Multithreading & Channels | `ch := chan()`, `t := go(fn, ch, x)`, `send(ch, v)`, `recv(ch)`, `await(t)` |
+| Multithreading & Channels | `ch := chan()`, `t := go(fn, ch, x)`, `send(ch, v)`, `recv(ch)`, `select([c1, c2], ms)`, `await(t)` |
+| Bytes & C FFI | `b := bytes(16)`, `bytes_set_u32_le(b, 0, 0xCAFE)`, `lib := ffi_open(...)`, `ffi_bind(...)` |
 | Structured Errors | `guard { fault "boom" } trap e { ~>> e }` |
 | Modules & Stdlib | `link "std/math.qo"`, `link "std/collections.qo"`, `link "std/crypto.qo"`, `link "std/test.qo"` |
 
@@ -147,6 +150,9 @@ Signal channel attributes:
 | [`std/collections.qo`](./std/collections.qo) | `reverse`, `unique`, `flatten`, `chunk`, `take`, `drop`, `count_by`, `group_by`, `range_step`, `merge_maps`, `entries`, `from_entries` |
 | [`std/crypto.qo`](./std/crypto.qo) | `fnv1a`, `djb2`, `hex_encode`, `hex_decode`, `base64_encode`, `base64_decode`, `xor_cipher` |
 | [`std/test.qo`](./std/test.qo) | `assert_eq`, `assert_true`, `assert_fault`, `test_summary` |
+| [`std/regex.qo`](./std/regex.qo) | `regex_compile`, `Regex::test`, `Regex::find`, `Regex::find_all`, `regex_replace`, `regex_split`, `regex_full_match` |
+| [`std/time.qo`](./std/time.qo) | `now_unix`, `now_ms`, `now_ns`, `format_iso_utc`, `is_leap_year`, `days_in_month`, `format_duration`, `stopwatch_start` |
+| [`std/ui.qo`](./std/ui.qo) | `ui_ctx`, `ui_begin`, `ui_end`, `ui_panel`, `ui_label`, `ui_button`, `ui_checkbox`, `ui_slider`, `ui_progress`, `ui_textbox` |
 
 ## Build & Test
 
@@ -154,7 +160,7 @@ Signal channel attributes:
 make clean && make && make test
 ```
 
-Verified on `aarch64` Termux with `clang` (0 warnings / 0 errors) and **82/82 tests passing** (full VM + ARM64 JIT parity).
+Verified on `aarch64` Termux (`clang`) and `x86_64` Linux/Windows with **114/114 tests passing** (full VM + ARM64/x86-64 JIT parity).
 
 ---
 
@@ -182,5 +188,5 @@ Ready to master Q'otro from your very first signal to multithreaded servers? Pic
     <img src="./assets/logo.png" width="64" alt="Q'otro Emblem">
   </picture>
   <br>
-  <sub><b>Q'otro v1.1.0</b> — Q'otro Programming Language / Язык программирования Q'otro · Forged in pure C, zero Python. · <a href="https://qetryz-q.github.io/qotro/llms.txt">llms.txt</a> · <a href="https://qetryz-q.github.io/qotro/sitemap.xml">sitemap.xml</a></sub>
+  <sub><b>Q'otro v1.2.0</b> — Q'otro Programming Language / Язык программирования Q'otro · Forged in pure C, zero Python. · <a href="https://qetryz-q.github.io/qotro/llms.txt">llms.txt</a> · <a href="https://qetryz-q.github.io/qotro/sitemap.xml">sitemap.xml</a></sub>
 </div>

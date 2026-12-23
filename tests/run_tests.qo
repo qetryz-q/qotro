@@ -282,6 +282,117 @@ check_err("err_unclosed_str", "s := \"oops\n", "unterminated string literal")
 check_err("err_type_mismatch", "q'(x: int) => x => f\n~>> f(\"bad\")\n", "Type error")
 check_err("err_caret_present", "s := \"oops\n", "^")
 
+
+;; 22. v1.2 Stage 1 — Mutable Bytes & Raw Pointers
+check_ok("bytes_core_ops",
+    "b: bytes := bytes(\"Hello\")\nb[0] = 74\nbytes_push(b, 33)\nbytes_append(b, \" Go\")\nc := b + bytes([46])\nsum := 0\n@ x <- bytes([10, 20, 30]) { sum += x }\n~>> (typeof(b), len(b), bytes_to_str(b), bytes_to_str(c), bytes_to_str(slice(b, 0, 5)), b[-1], sum, bytes_find(b, \"Go\"))",
+    "(\"bytes\", 9, \"Jello! Go\", \"Jello! Go.\", \"Jello\", 111, 60, 7)")
+
+check_ok("bytes_typed_le_be_hex",
+    "b := bytes(24)\nbytes_set_u16_le(b, 0, 0x1234)\nbytes_set_u16_be(b, 2, 0x1234)\nbytes_set_u32_le(b, 4, 0x11223344)\nbytes_set_u32_be(b, 8, 0x11223344)\nbytes_set_i64_le(b, 12, -9876543210)\nbytes_set_f32_le(b, 20, 2.5)\nhx := bytes_to_hex(bytes_slice(b, 0, 4))\nrt := bytes_from_hex(hx)\n~>> (bytes_get_u16_le(b, 0), bytes_get_u16_be(b, 2), bytes_get_u32_le(b, 4), bytes_get_u32_be(b, 8), bytes_get_i64_le(b, 12), bytes_get_f32_le(b, 20), hx, rt == bytes_slice(b, 0, 4))",
+    "(4660, 4660, 287454020, 287454020, -9876543210, 2.5, \"34121234\", true)")
+
+check_ok("bytes_ptr_and_file_and_chan",
+    "b := bytes(\"ABC\")\nbytes_push(b, 0)\np := bytes_ptr(b)\ns := ptr_read_cstr(p)\nv := bytes_from_ptr(p, 3)\nv[1] = 90\nbytes_write_file(\".test_stage1.bin\", bytes_slice(b, 0, 3))\nr := bytes_read_file(\".test_stage1.bin\")\nrm(\".test_stage1.bin\")\nch := chan()\nsend(ch, r)\ngot := recv(ch)\n~>> (p != 0, s, bytes_to_str(got), len(got))",
+    "(true, \"ABC\", \"AZC\", 3)")
+
+;; 23. v1.2 Stage 1 — Channel select()
+check_ok("chan_select_basic_and_timeout",
+    "c1 := chan()\nc2 := chan()\n(i0, v0) := select([c1, c2], 0)\n(i1, v1) := select([c1, c2], 20)\nt := go(q'(ch) { sleep(25)\nsend(ch, \"from_c2\") }, c2)\n(i2, v2) := select([c1, c2], 500)\nawait(t)\nclose_chan(c1)\nclose_chan(c2)\n(i3, v3) := select([c1, c2], 100)\n~>> (i0, v0, i1, v1, i2, v2, i3, chan_closed(c1), chan_len(c2))",
+    "(-1, nil, -1, nil, 1, \"from_c2\", -1, true, 0)")
+
+;; 24. v1.2 Stage 1 — C FFI (dlopen / LoadLibrary)
+check_ok("ffi_libc_bind_and_bytes",
+    "lib := ffi_open(\"\")\n? ffi_sym(lib, \"strlen\") == 0 { lib = ffi_open(\"msvcrt.dll\") }\nc_strlen := ffi_bind(lib, \"strlen\", \"i64\", [\"str\"])\nc_memset := ffi_bind(lib, \"memset\", \"ptr\", [\"ptr\", \"i32\", \"i64\"])\nc_memcmp := ffi_bind(lib, \"memcmp\", \"i32\", [\"ptr\", \"ptr\", \"i64\"])\nbuf := bytes(5)\nc_memset(buf, 65, 5)\ncmp := c_memcmp(buf, \"AAAAA\", 5)\nres := ffi_call(lib, \"strlen\", \"i64\", [\"str\"], [\"Q'otro\"])\nerr_ok := false\nguard { ffi_bind(lib, \"__qotro_no_such_sym__\", \"void\", []) } trap e { err_ok = contains(e, \"not found\") }\n~>> (c_strlen(\"hello\"), bytes_to_str(buf), cmp, res, err_ok)",
+    "(5, \"AAAAA\", 0, 6, true)")
+
+
+;; 25. v1.2 Stage 2 — Raw TCP & UDP Sockets
+check_ok("net_tcp_udp_loopback",
+    "srv := tcp_listen(\"127.0.0.1\", 19241)\nt := go(q'(s) {\n  c := tcp_accept(s)\n  d := tcp_recv(c, 64)\n  tcp_send(c, bytes(\"ECHO:\") + d)\n  tcp_close(c)\n}, srv)\ncli := tcp_connect(\"127.0.0.1\", 19241, 2000)\ntcp_send(cli, bytes(\"ping\"))\nresp := bytes_to_str(tcp_recv(cli, 64))\ntcp_close(cli)\nawait(t)\ntcp_close(srv)\nus := udp_bind(\"127.0.0.1\", 19242)\nuc := udp_open()\nudp_send_to(uc, \"127.0.0.1\", 19242, bytes(\"hello_udp\"))\n(ud, uip, up) := udp_recv_from(us, 64)\nudp_close(uc)\nudp_close(us)\n~>> (resp, bytes_to_str(ud), uip == \"127.0.0.1\", up > 0, typeof(tls_available()))",
+    "(\"ECHO:ping\", \"hello_udp\", true, true, \"bool\")")
+
+;; 26. v1.2 Stage 2 — Pure-C RFC 6455 WebSocket Client & Server
+check_ok("net_websocket_rfc6455",
+    "wsrv := ws_listen(\"127.0.0.1\", 19243)\nt := go(q'(s) {\n  w := ws_accept(s)\n  m1 := ws_recv(w)\n  ws_send(w, \"srv:\" + m1)\n  m2 := ws_recv(w)\n  ws_send(w, m2 + bytes([99]))\n  ws_close(w)\n}, wsrv)\nwcli := ws_connect(\"ws://127.0.0.1:19243/chat\", 3000)\nws_send(wcli, \"hello_ws\")\nr1 := ws_recv(wcli)\nws_send(wcli, bytes([10, 20]))\nr2 := ws_recv(wcli)\nws_close(wcli)\nawait(t)\ntcp_close(wsrv)\n~>> (r1, typeof(r2), bytes_to_arr(r2))",
+    "(\"srv:hello_ws\", \"bytes\", [10, 20, 99])")
+
+;; 27. v1.2 Stage 2 — Subprocess Pipes (stdin / stdout / stderr)
+check_ok("sys_subprocess_pipes",
+    "r := proc_run(\"cat\", \"piped_in\")\np := proc_spawn(\"cat\")\nproc_write(p, \"line1\")\nproc_close_stdin(p)\no := proc_read_stdout(p)\nec := proc_wait(p)\n~>> (r.code, r.stdout, ec, o)",
+    "(0, \"piped_in\", 0, \"line1\")")
+
+;; 28. v1.2 Stage 2 — Compact NFA Regex & std/regex.qo
+check_ok("stdlib_regex_nfa",
+    "link \"std/regex.qo\"\nre := regex_compile(\"[a-z]+-[0-9]+\")\nf := re.find(\"id: foo-42 and bar-99\")\nall := re.find_all(\"a-1 b-22 c-333\")\nrep := regex_replace(\"\\\\d+\", \"x=10, y=20\", \"N\")\nsp := regex_split(\"[,;]+\\\\s*\", \"one, two;  three\")\n~>> (re.test(\"ok-7\"), re.test(\"nope\"), f.match, f.start, all, rep, sp, regex_full_match(\"(cat|dog)s?\", \"dogs\"))",
+    "(true, false, \"foo-42\", 4, [\"a-1\", \"b-22\", \"c-333\"], \"x=N, y=N\", [\"one\", \"two\", \"three\"], true)")
+
+;; 29. v1.2 Stage 2 — Time & std/time.qo
+check_ok("stdlib_time",
+    "link \"std/time.qo\"\nu0 := time_utc(0)\nsw := stopwatch_start()\n~>> (u0.year, u0.month, u0.day, format_iso_utc(0), is_leap_year(2024), is_leap_year(2023), days_in_month(2024, 2), format_duration(3665000), now_unix() > 1700000000, sw.elapsed_ns() >= 0)",
+    "(1970, 1, 1, \"1970-01-01T00:00:00Z\", true, false, 29, \"1h 1m 5s\", true, true)")
+
+;; 30. v1.2 Stage 2 — CRC32, Deflate, Gzip & ZIP Archive
+check_ok("zip_deflate_gzip_crc32",
+    "raw := \"Q'otro pure C deflate compression test! \" * 20\nc := crc32(\"123456789\")\ndc := deflate_compress(raw)\ndd := bytes_to_str(deflate_decompress(dc))\ngc := gzip_compress(raw)\ngd := bytes_to_str(gzip_decompress(gc))\nz := zip_create({ \"hello.txt\": \"world\", \"rep.txt\": raw })\nls := zip_list(z)\ne1 := bytes_to_str(zip_extract(z, \"hello.txt\"))\ne2 := bytes_to_str(zip_extract(z, \"rep.txt\"))\n~>> (c == 0xcbf43926, len(dc) < slen(raw), dd == raw, gd == raw, len(ls), e1, e2 == raw)",
+    "(true, true, true, true, 2, \"world\", true)")
+
+
+;; 31. v1.2 Stage 3 — Audio SFX Synth & WAV Export
+check_ok("media_sfx_and_wav",
+    "p1 := sfx_tone(\"sine\", 440.0, 50.0, 0.5)\np2 := sfx_tone(\"square\", 880.0, 20.0, 0.4, 220.0, 22050)\np3 := sfx_tone(\"triangle\", 330.0, 10.0, 0.5)\np4 := sfx_tone(\"saw\", 220.0, 10.0, 0.5)\np5 := sfx_tone(\"noise\", 440.0, 10.0, 0.5)\nwav := audio_encode_wav(p1, 44100, 1)\nwok := audio_write_wav(\".test_s3.wav\", p2, 22050, 1)\nwf := bytes_read_file(\".test_s3.wav\")\nrm(\".test_s3.wav\")\nhdr := bytes_to_str(bytes_slice(wav, 0, 4)) + \"/\" + bytes_to_str(bytes_slice(wav, 8, 12))\n~>> (len(p1), len(p2), len(p3) > 0 && len(p4) > 0 && len(p5) > 0, len(wav) == len(p1) + 44, hdr, wok, len(wf) == len(p2) + 44, typeof(audio_available()))",
+    "(4410, 882, true, true, \"RIFF/WAVE\", true, true, \"bool\")")
+
+;; 32. v1.2 Stage 3 — PNG/BMP Codecs, Sprite Blit, Alpha Blend & Clipping
+check_ok("media_png_bmp_blit_clip",
+    "im := img_new(4, 4, 0xFF0000FF)\npix := im[\"pixels\"]\npix[4] = 0\npix[5] = 255\npix[6] = 0\npix[7] = 128\npng := img_encode_png(im)\ndec := img_decode_png(png)\nok_save := img_save_png(\".test_s3.png\", im)\nld := img_load_png(\".test_s3.png\")\nrm(\".test_s3.png\")\nwin_open(32, 32, \"S3\")\nwin_clear(rgb(0, 0, 100))\nwin_blit(im, 4, 4, 1)\np_opaque := win_get_pixel(4, 4)\np_blend := win_get_pixel(5, 4)\nwin_clip(10, 10, 4, 4)\nwin_color(rgb(255, 255, 255))\nwin_rect(8, 8, 10, 10)\nwin_clip_reset()\nwin_save(\".test_s3.bmp\")\nbmp := img_load_bmp(\".test_s3.bmp\")\nrm(\".test_s3.bmp\")\nwin_save_png(\".test_s3_win.png\")\nwpng := img_load_png(\".test_s3_win.png\")\nrm(\".test_s3_win.png\")\ntm := win_measure_text(\"HI\", 2)\nwin_close()\n~>> (dec[\"w\"], dec[\"h\"], dec[\"pixels\"][0], dec[\"pixels\"][5], ok_save, ld[\"w\"], p_opaque == rgb(255, 0, 0), p_blend == rgb(0, 128, 49), win_get_pixel(9, 9) == rgb(0, 0, 100), win_get_pixel(10, 10) == rgb(255, 255, 255), bmp[\"w\"], wpng[\"h\"], tm[\"w\"], tm[\"h\"])",
+    "(4, 4, 255, 255, true, 4, true, true, true, true, 32, 32, 22, 14)")
+
+;; 33. v1.2 Stage 3 — Extended Input Edge States & Frame Loop
+check_ok("media_input_and_frame_loop",
+    "win_open(64, 64, \"Input\")\ndt1 := frame_begin(120)\ndt2 := frame_begin(120)\ninput_inject(\"key_down\", \"space\")\nk1 := (key_down(\"space\"), key_pressed(\"space\"), key_released(\"space\"))\ninput_inject(\"step\")\nk2 := (key_down(\"space\"), key_pressed(\"space\"), key_released(\"space\"))\ninput_inject(\"key_up\", \"space\")\nk3 := (key_down(\"space\"), key_pressed(\"space\"), key_released(\"space\"))\ninput_inject(\"mouse_move\", 25, 30)\ninput_inject(\"mouse_down\", \"right\")\ninput_inject(\"mouse_wheel\", 3)\ninput_inject(\"char\", \"Q\")\nm1 := (mouse_x(), mouse_y(), mouse_down(\"right\"), mouse_pressed(1), mouse_wheel(), key_char())\ninput_inject(\"step\")\ninput_inject(\"mouse_up\", 1)\nm2 := (mouse_down(1), mouse_released(\"right\"), mouse_wheel(), key_char())\nwin_close()\n~>> (dt1 > 0.0, dt2 > 0.0, delta_time() > 0.0, fps() > 0.0, k1, k2, k3, m1, m2)",
+    "(true, true, true, true, (true, true, false), (true, false, false), (false, false, true), (25, 30, true, true, 3, \"Q\"), (false, true, 0, \"\"))")
+
+;; 34. v1.2 Stage 3 — Immediate-Mode GUI (std/ui.qo)
+check_ok("stdlib_ui_immediate_mode",
+    "link \"std/ui.qo\"\nwin_open(200, 160, \"UI\")\nctx := ui_ctx()\nchk := false\nsld := 0.2\ntxt := \"hi\"\nclicked := false\ninput_inject(\"mouse_move\", 30, 50)\ninput_inject(\"mouse_down\", 0)\nui_begin(ctx)\nui_panel(ctx, 5, 5, 190, 150, \"DEMO\")\n? ui_button(ctx, \"b1\", 15, 40, 80, 26, \"OK\") { clicked = true }\nui_end(ctx)\ninput_inject(\"step\")\ninput_inject(\"mouse_up\", 0)\nui_begin(ctx)\n? ui_button(ctx, \"b1\", 15, 40, 80, 26, \"OK\") { clicked = true }\nui_end(ctx)\ninput_inject(\"step\")\ninput_inject(\"mouse_move\", 20, 80)\ninput_inject(\"mouse_down\", 0)\nui_begin(ctx)\nchk = ui_checkbox(ctx, \"c1\", 15, 75, \"ON\", chk)\nui_end(ctx)\ninput_inject(\"step\")\ninput_inject(\"mouse_up\", 0)\nui_begin(ctx)\nchk = ui_checkbox(ctx, \"c1\", 15, 75, \"ON\", chk)\nui_end(ctx)\ninput_inject(\"step\")\ninput_inject(\"mouse_move\", 65, 110)\ninput_inject(\"mouse_down\", 0)\nui_begin(ctx)\nsld = ui_slider(ctx, \"s1\", 15, 105, 100, 16, sld, 0.0, 1.0)\nui_end(ctx)\ninput_inject(\"step\")\ninput_inject(\"mouse_up\", 0)\nui_begin(ctx)\nui_end(ctx)\ninput_inject(\"step\")\ninput_inject(\"mouse_move\", 30, 135)\ninput_inject(\"mouse_down\", 0)\ninput_inject(\"char\", \"!\")\nui_begin(ctx)\ntxt = ui_textbox(ctx, \"t1\", 15, 128, 120, 22, txt)\nui_progress(ctx, 140, 128, 45, 22, 0.5)\nui_end(ctx)\nwin_close()\n~>> (clicked, chk, sld, txt)",
+    "(true, true, 0.5, \"hi!\")")
+
+
+;; 35. v1.2 Stage 4 — Profiler (qotro profile) & Auto-JIT Promotion
+? true {
+    write_file(".test_prof.qo", "q'(n: int) : int {\n  s := 0\n  @ i <- 0..n { s += i }\n  ^ s\n} => hot_sum\ntot := 0\n@ k <- 0..8 { tot += hot_sum(200) }\n~>> tot\n")
+    pr := proc_run("./qotro " + " profile .test_prof.qo")
+    rm(".test_prof.qo")
+    total += 1
+    ? pr.code == 0 && contains(pr.stdout, "159200") && contains(pr.stdout, "Q'otro Profiler Report") && contains(pr.stdout, "hot_sum") && contains(pr.stdout, "JIT") {
+        passed += 1
+        ~>> "OK   [stage4_profile_and_auto_jit]"
+    } ! {
+        ~>> "FAIL [stage4_profile_and_auto_jit] got: ${pr.stdout}"
+    }
+}
+
+;; 36. v1.2 Stage 4 — Package Manager (qotro pkg + qotro_modules link)
+? true {
+    exec("rm -rf .test_pkg_ws && mkdir -p .test_pkg_ws/local_greeter")
+    write_file(".test_pkg_ws/local_greeter/init.qo", "q'(who: str) : str => \"Hello, \" + who + \"!\" => greet\n")
+    write_file(".test_pkg_ws/app.qo", "link \"local_greeter\"\n~>> greet(\"Q'otro\")\n")
+    r_init := proc_run("cd .test_pkg_ws && ../" + "./qotro " + " pkg init demo")
+    r_add  := proc_run("cd .test_pkg_ws && ../" + "./qotro " + " pkg add path:./local_greeter")
+    r_run  := proc_run("cd .test_pkg_ws && ../" + "./qotro " + " app.qo")
+    r_list := proc_run("cd .test_pkg_ws && ../" + "./qotro " + " pkg list")
+    r_rm   := proc_run("cd .test_pkg_ws && ../" + "./qotro " + " pkg remove local_greeter")
+    exec("rm -rf .test_pkg_ws")
+    total += 1
+    ? r_init.code == 0 && r_add.code == 0 && r_run.code == 0 && contains(r_run.stdout, "Hello, Q'otro!") && contains(r_list.stdout, "local_greeter") && r_rm.code == 0 {
+        passed += 1
+        ~>> "OK   [stage4_pkg_manager_and_link]"
+    } ! {
+        ~>> "FAIL [stage4_pkg_manager_and_link] init=${r_init.code} add=${r_add.code} run=${r_run.stdout} list=${r_list.stdout}"
+    }
+}
+
 rm(".test_tmp.qo")
 ~>> "\nTotal: ${passed}/${total} passed"
 ? passed != total { fault "test failures detected" }

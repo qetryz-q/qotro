@@ -91,6 +91,7 @@ static void q_wire_free(QWireVal *w) {
     if (!w) return;
     switch (w->kind) {
         case QW_STR:
+        case QW_BYTES:
             free(w->s);
             break;
         case QW_ARR:
@@ -195,6 +196,16 @@ static QWireVal q_val_to_wire_depth(QVM *vm, QVal v, int depth) {
                     w.chan = co->ch;
                     break;
                 }
+                case QOBJ_BYTES: {
+                    QObjBytes *b = (QObjBytes *)v.as.o;
+                    w.kind = QW_BYTES;
+                    w.slen = (size_t)b->len;
+                    if (w.slen > 0) {
+                        w.s = (char *)malloc(w.slen);
+                        memcpy(w.s, b->data, w.slen);
+                    }
+                    break;
+                }
                 default: {
                     QObjStr *s = q_val_to_str(vm, v, 0);
                     w.kind = QW_STR;
@@ -222,6 +233,7 @@ static QVal q_wire_to_val(QVM *vm, const QWireVal *w) {
         case QW_FLOAT: return Q_FLOAT(w->f);
         case QW_BOOL:  return Q_BOOL(w->i);
         case QW_STR:   return Q_OBJ(q_str_new(vm, w->s ? w->s : "", (int64_t)w->slen));
+        case QW_BYTES: return Q_OBJ(q_bytes_from_data(vm, (const uint8_t *)w->s, (int64_t)w->slen));
         case QW_RANGE: return Q_OBJ(q_range_new(vm, w->i, w->i2, w->incl));
         case QW_CHAN:
             q_shared_chan_retain(w->chan);
@@ -315,6 +327,15 @@ static QObj *q_clone_obj(QCloneMap *cm, QObj *src) {
             q_clone_put(cm, src, ns);
             return (QObj *)ns;
         }
+        case QOBJ_BYTES: {
+            QObjBytes *b = (QObjBytes *)src;
+            QObjBytes *nb = q_bytes_from_data(dvm, b->data, b->len);
+            q_clone_put(cm, src, nb);
+            return (QObj *)nb;
+        }
+        case QOBJ_FFI_LIB:
+        case QOBJ_FFI_FN:
+            return NULL;
         case QOBJ_RANGE: {
             QObjRange *r = (QObjRange *)src;
             QObjRange *nr = q_range_new(dvm, r->start, r->end, r->inclusive);
@@ -645,6 +666,8 @@ static QVal qbi_task_wait_v11(QVM *vm, int argc, QVal *args) {
 
 /* --- Channel Builtins --- */
 
+static void q_chan_notify_waiters_locked(QSharedChan *ch);
+
 static QVal qbi_chan(QVM *vm, int argc, QVal *args) {
     (void)argc; (void)args;
     return Q_OBJ(q_chan_obj_new(vm, q_shared_chan_new()));
@@ -678,6 +701,7 @@ static QVal qbi_send(QVM *vm, int argc, QVal *args) {
     ch->tail = (ch->tail + 1) % ch->cap;
     ch->len++;
     q_cond_signal(&ch->cv);
+    q_chan_notify_waiters_locked(ch);
     q_mutex_unlock(&ch->mu);
     return Q_BOOL(1);
 }
@@ -742,8 +766,194 @@ static QVal qbi_close_chan(QVM *vm, int argc, QVal *args) {
     q_mutex_lock(&ch->mu);
     ch->closed = 1;
     q_cond_broadcast(&ch->cv);
+    q_chan_notify_waiters_locked(ch);
     q_mutex_unlock(&ch->mu);
     return Q_BOOL(1);
+}
+
+
+static void q_chan_notify_waiters_locked(QSharedChan *ch) {
+    for (QSelectWaiter *w = ch->waiters; w; w = w->next) {
+        q_mutex_lock(w->mu);
+        *w->notified = 1;
+        q_cond_signal(w->cv);
+        q_mutex_unlock(w->mu);
+    }
+}
+
+static void q_chan_add_waiter(QSharedChan *ch, QSelectWaiter *w) {
+    q_mutex_lock(&ch->mu);
+    w->next = ch->waiters;
+    ch->waiters = w;
+    q_mutex_unlock(&ch->mu);
+}
+
+static void q_chan_remove_waiter(QSharedChan *ch, QSelectWaiter *w) {
+    q_mutex_lock(&ch->mu);
+    QSelectWaiter **pp = &ch->waiters;
+    while (*pp) {
+        if (*pp == w) { *pp = w->next; break; }
+        pp = &(*pp)->next;
+    }
+    q_mutex_unlock(&ch->mu);
+}
+
+static int q_chan_try_pop(QSharedChan *ch, QWireVal *out, int *is_closed) {
+    q_mutex_lock(&ch->mu);
+    if (ch->len > 0) {
+        *out = ch->buf[ch->head];
+        memset(&ch->buf[ch->head], 0, sizeof(QWireVal));
+        ch->head = (ch->head + 1) % ch->cap;
+        ch->len--;
+        if (is_closed) *is_closed = ch->closed;
+        q_mutex_unlock(&ch->mu);
+        return 1;
+    }
+    if (is_closed) *is_closed = ch->closed;
+    q_mutex_unlock(&ch->mu);
+    return 0;
+}
+
+static QVal qbi_select(QVM *vm, int argc, QVal *args) {
+    if (!q_check_pure(vm, "select")) return Q_NIL;
+    if (argc < 1 || !Q_IS_OBJ_TYPE(args[0], QOBJ_ARR)) {
+        q_vm_raise_str(vm, "Type error: select() expects an array of channels [, timeout_ms]");
+        return Q_NIL;
+    }
+    QObjArr *arr = (QObjArr *)args[0].as.o;
+    int64_t n = arr->len;
+    int64_t timeout_ms = argc >= 2 ? q_arg_i(argc, args, 1, -1) : -1;
+
+    QObjTuple *tup = q_tuple_new(vm, 2);
+    tup->items[0] = Q_INT(-1);
+    tup->items[1] = Q_NIL;
+    if (n <= 0) return Q_OBJ(tup);
+
+    QSharedChan **chs = (QSharedChan **)malloc((size_t)n * sizeof(QSharedChan *));
+    for (int64_t i = 0; i < n; i++) {
+        if (!Q_IS_OBJ_TYPE(arr->data[i], QOBJ_CHAN)) {
+            free(chs);
+            q_vm_raise_str(vm, "Type error: select() element %" PRId64 " is not a chan", i);
+            return Q_NIL;
+        }
+        chs[i] = ((QObjChan *)arr->data[i].as.o)->ch;
+    }
+
+    static unsigned q_select_rr = 0;
+    int64_t start = (int64_t)((q_select_rr++) % (unsigned)n);
+
+    /* Fast non-blocking pass */
+    int all_closed = 1;
+    for (int64_t k = 0; k < n; k++) {
+        int64_t idx = (start + k) % n;
+        QWireVal w;
+        int closed = 0;
+        if (q_chan_try_pop(chs[idx], &w, &closed)) {
+            free(chs);
+            q_push_root(vm, (QObj *)tup);
+            tup->items[0] = Q_INT(idx);
+            tup->items[1] = q_wire_to_val(vm, &w);
+            q_pop_roots(vm, 1);
+            q_wire_free(&w);
+            return Q_OBJ(tup);
+        }
+        if (!closed) all_closed = 0;
+    }
+
+    if (timeout_ms == 0 || all_closed) {
+        free(chs);
+        return Q_OBJ(tup);
+    }
+
+    /* Register waiter on each channel (avoiding duplicates in the same array) */
+    q_mutex_t wmu;
+    q_cond_t  wcv;
+    int       notified = 0;
+    q_mutex_init(&wmu);
+    q_cond_init(&wcv);
+
+    QSelectWaiter *nodes = (QSelectWaiter *)calloc((size_t)n, sizeof(QSelectWaiter));
+    int *registered = (int *)calloc((size_t)n, sizeof(int));
+    for (int64_t i = 0; i < n; i++) {
+        int dup = 0;
+        for (int64_t j = 0; j < i; j++) if (chs[j] == chs[i]) { dup = 1; break; }
+        if (dup) continue;
+        nodes[i].mu = &wmu;
+        nodes[i].cv = &wcv;
+        nodes[i].notified = &notified;
+        q_chan_add_waiter(chs[i], &nodes[i]);
+        registered[i] = 1;
+    }
+
+    int64_t deadline = timeout_ms > 0 ? (q_raw_time_ms() + timeout_ms) : -1;
+    int64_t found_idx = -1;
+    QWireVal found_val;
+    memset(&found_val, 0, sizeof(found_val));
+
+    for (;;) {
+        all_closed = 1;
+        for (int64_t k = 0; k < n; k++) {
+            int64_t idx = (start + k) % n;
+            int closed = 0;
+            if (q_chan_try_pop(chs[idx], &found_val, &closed)) {
+                found_idx = idx;
+                break;
+            }
+            if (!closed) all_closed = 0;
+        }
+        if (found_idx >= 0 || all_closed) break;
+
+        int64_t rem = -1;
+        if (deadline >= 0) {
+            rem = deadline - q_raw_time_ms();
+            if (rem <= 0) break;
+        }
+
+        q_mutex_lock(&wmu);
+        if (!notified) {
+            q_cond_timedwait(&wcv, &wmu, rem);
+        }
+        notified = 0;
+        q_mutex_unlock(&wmu);
+    }
+
+    for (int64_t i = 0; i < n; i++) {
+        if (registered[i]) q_chan_remove_waiter(chs[i], &nodes[i]);
+    }
+    free(registered);
+    free(nodes);
+    free(chs);
+    q_cond_destroy(&wcv);
+    q_mutex_destroy(&wmu);
+
+    if (found_idx >= 0) {
+        q_push_root(vm, (QObj *)tup);
+        tup->items[0] = Q_INT(found_idx);
+        tup->items[1] = q_wire_to_val(vm, &found_val);
+        q_pop_roots(vm, 1);
+        q_wire_free(&found_val);
+    }
+    return Q_OBJ(tup);
+}
+
+static QVal qbi_chan_len(QVM *vm, int argc, QVal *args) {
+    (void)vm;
+    if (argc < 1 || !Q_IS_OBJ_TYPE(args[0], QOBJ_CHAN)) return Q_INT(0);
+    QSharedChan *ch = ((QObjChan *)args[0].as.o)->ch;
+    q_mutex_lock(&ch->mu);
+    int64_t len = ch->len;
+    q_mutex_unlock(&ch->mu);
+    return Q_INT(len);
+}
+
+static QVal qbi_chan_closed(QVM *vm, int argc, QVal *args) {
+    (void)vm;
+    if (argc < 1 || !Q_IS_OBJ_TYPE(args[0], QOBJ_CHAN)) return Q_BOOL(1);
+    QSharedChan *ch = ((QObjChan *)args[0].as.o)->ch;
+    q_mutex_lock(&ch->mu);
+    int cl = ch->closed;
+    q_mutex_unlock(&ch->mu);
+    return Q_BOOL(cl != 0);
 }
 
 static void q_register_thread_builtins(QVM *vm) {
@@ -757,4 +967,7 @@ static void q_register_thread_builtins(QVM *vm) {
     q_def_bi(vm, "recv", qbi_recv, 0);
     q_def_bi(vm, "try_recv", qbi_try_recv, 0);
     q_def_bi(vm, "close_chan", qbi_close_chan, 0);
+    q_def_bi(vm, "select", qbi_select, 0);
+    q_def_bi(vm, "chan_len", qbi_chan_len, 1);
+    q_def_bi(vm, "chan_closed", qbi_chan_closed, 1);
 }

@@ -65,6 +65,7 @@ static QSType qs_from_name(QDiagList *dl, int fid, int line, int col, const char
     if (!strcmp(name, "range")) return qs_prim(QTYPE_RANGE);
     if (!strcmp(name, "fn")) return qs_prim(QTYPE_FN);
     if (!strcmp(name, "nil")) return qs_prim(QTYPE_NIL);
+    if (!strcmp(name, "bytes")) return qs_prim(QTYPE_BYTES);
     for (int i = 0; i < form_count; i++) {
         if (strcmp(form_names[i], name) == 0) {
             QSType t = qs_prim(QTYPE_FORM);
@@ -89,6 +90,7 @@ static const char *qs_name(QSType *t) {
         case QTYPE_RANGE: return "range";
         case QTYPE_FN:    return "fn";
         case QTYPE_NIL:   return "nil";
+        case QTYPE_BYTES: return "bytes";
         case QTYPE_FORM:  return t->form_name[0] ? t->form_name : "form";
     }
     return "any";
@@ -410,6 +412,7 @@ static QSType qtc_expr(QTChecker *tc, QAst *n) {
             if (op == QTOK_PLUS) {
                 if (lt.tag == QTYPE_STR || rt.tag == QTYPE_STR) return qs_prim(QTYPE_STR);
                 if (lt.tag == QTYPE_ARR && rt.tag == QTYPE_ARR) return qs_prim(QTYPE_ARR);
+                if (lt.tag == QTYPE_BYTES && rt.tag == QTYPE_BYTES) return qs_prim(QTYPE_BYTES);
                 if (lt.tag == QTYPE_INT && rt.tag == QTYPE_INT) return qs_prim(QTYPE_INT);
                 if ((lt.tag == QTYPE_INT || lt.tag == QTYPE_FLOAT) && (rt.tag == QTYPE_INT || rt.tag == QTYPE_FLOAT))
                     return qs_prim(QTYPE_FLOAT);
@@ -685,7 +688,7 @@ static void qtc_stmt(QTChecker *tc, QAst *n) {
             if (n->as.loop.mode == 2 || n->as.loop.mode == 3) {
                 QSType it = qtc_expr(tc, n->as.loop.iter_expr);
                 if (it.tag != QTYPE_ANY && it.tag != QTYPE_ARR && it.tag != QTYPE_TUPLE &&
-                    it.tag != QTYPE_RANGE && it.tag != QTYPE_STR && it.tag != QTYPE_MAP)
+                    it.tag != QTYPE_RANGE && it.tag != QTYPE_STR && it.tag != QTYPE_MAP && it.tag != QTYPE_BYTES)
                     qtc_warn_or_err(tc, n->file_id, n->line, n->col, 1,
                                     "Type error: cannot iterate over '%s'", qs_name(&it));
                 qtc_add_sym(tc, n->as.loop.var1, n->as.loop.mode == 2 && it.tag == QTYPE_RANGE ? qs_prim(QTYPE_INT) : qs_any(), 0);

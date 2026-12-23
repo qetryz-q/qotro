@@ -1,0 +1,206 @@
+;; std/ui.qo — Immediate-Mode GUI on top of Q'otro 2D window
+
+q'() {
+    ^ {
+        mx: 0, my: 0,
+        mdown: false, mpressed: false, mreleased: false,
+        ch: "",
+        hot: "", active: "", focused: "",
+        bg: rgb(28, 30, 38),
+        panel_bg: rgb(38, 42, 54),
+        panel_hdr: rgb(52, 58, 74),
+        border: rgb(88, 96, 120),
+        btn_bg: rgb(58, 66, 86),
+        btn_hover: rgb(74, 86, 114),
+        btn_active: rgb(96, 118, 160),
+        accent: rgb(86, 172, 248),
+        text: rgb(235, 240, 248),
+        muted: rgb(160, 170, 190)
+    }
+} => ui_ctx
+
+q'(ctx: map) {
+    ctx["mx"] = mouse_x()
+    ctx["my"] = mouse_y()
+    ctx["mdown"] = mouse_down(0)
+    ctx["mpressed"] = mouse_pressed(0)
+    ctx["mreleased"] = mouse_released(0)
+    ctx["ch"] = key_char()
+    ctx["hot"] = ""
+    ^ ctx
+} => ui_begin
+
+q'(ctx: map) {
+    ? ctx["mreleased"] {
+        ctx["active"] = ""
+    }
+    ^ ctx
+} => ui_end
+
+q'(ctx: map, x: int, y: int, w: int, h: int) {
+    mx := ctx["mx"]
+    my := ctx["my"]
+    ^ mx >= x && mx < x + w && my >= y && my < y + h
+} => ui_hit
+
+q'(ctx: map, x: int, y: int, w: int, h: int, title: str) {
+    win_color(ctx["panel_bg"])
+    win_rect(x, y, w, h)
+    win_color(ctx["panel_hdr"])
+    win_rect(x, y, w, 26)
+    win_color(ctx["border"])
+    win_rect_outline(x, y, w, h, 1)
+    win_line(x, y + 26, x + w - 1, y + 26)
+    ? len(title) > 0 {
+        win_color(ctx["text"])
+        win_text(x + 8, y + 6, title, 2)
+    }
+} => ui_panel
+
+q'(ctx: map, x: int, y: int, text: str, scale: int) {
+    win_color(ctx["text"])
+    win_text(x, y, text, scale)
+} => ui_label
+
+q'(ctx: map, id: str, x: int, y: int, w: int, h: int, label: str) {
+    over := ui_hit(ctx, x, y, w, h)
+    ? over {
+        ctx["hot"] = id
+        ? ctx["mpressed"] {
+            ctx["active"] = id
+        }
+    }
+    clicked := false
+    ? ctx["mreleased"] && ctx["active"] == id && over {
+        clicked = true
+    }
+
+    col := ctx["btn_bg"]
+    ? ctx["active"] == id {
+        col = ctx["btn_active"]
+    } ! ? over {
+        col = ctx["btn_hover"]
+    }
+    win_color(col)
+    win_rect(x, y, w, h)
+    win_color(ctx["border"])
+    win_rect_outline(x, y, w, h, 1)
+
+    m := win_measure_text(label, 2)
+    tx := x + (w - m["w"]) / 2
+    ty := y + (h - m["h"]) / 2
+    win_color(ctx["text"])
+    win_text(tx, ty, label, 2)
+    ^ clicked
+} => ui_button
+
+q'(ctx: map, id: str, x: int, y: int, label: str, checked: bool) {
+    box := 18
+    m := win_measure_text(label, 2)
+    total_w := box + 8 + m["w"]
+    over := ui_hit(ctx, x, y, total_w, box)
+    next := checked
+    ? over {
+        ctx["hot"] = id
+        ? ctx["mpressed"] {
+            ctx["active"] = id
+        }
+    }
+    ? ctx["mreleased"] && ctx["active"] == id && over {
+        next = !checked
+    }
+
+    win_color(ctx["btn_bg"])
+    win_rect(x, y, box, box)
+    win_color(ctx["border"])
+    win_rect_outline(x, y, box, box, 1)
+    ? next {
+        win_color(ctx["accent"])
+        win_rect(x + 4, y + 4, box - 8, box - 8)
+    }
+    win_color(ctx["text"])
+    win_text(x + box + 8, y + 2, label, 2)
+    ^ next
+} => ui_checkbox
+
+q'(ctx: map, id: str, x: int, y: int, w: int, h: int, val: float, min_v: float, max_v: float) {
+    over := ui_hit(ctx, x, y, w, h)
+    ? over {
+        ctx["hot"] = id
+        ? ctx["mpressed"] {
+            ctx["active"] = id
+        }
+    }
+    out := val
+    ? ctx["active"] == id && ctx["mdown"] && w > 0 {
+        ratio := float(ctx["mx"] - x) / float(w)
+        ? ratio < 0.0 { ratio = 0.0 }
+        ? ratio > 1.0 { ratio = 1.0 }
+        out = min_v + ratio * (max_v - min_v)
+    }
+    span := max_v - min_v
+    frac := 0.0
+    ? span > 0.0 {
+        frac = (out - min_v) / span
+        ? frac < 0.0 { frac = 0.0 }
+        ? frac > 1.0 { frac = 1.0 }
+    }
+
+    win_color(ctx["btn_bg"])
+    win_rect(x, y + h / 2 - 3, w, 6)
+    fill_w := int(float(w) * frac)
+    win_color(ctx["accent"])
+    win_rect(x, y + h / 2 - 3, fill_w, 6)
+    knob_x := x + fill_w - 5
+    win_color(ctx["text"])
+    win_rect(knob_x, y + 2, 10, h - 4)
+    ^ out
+} => ui_slider
+
+q'(ctx: map, x: int, y: int, w: int, h: int, ratio: float) {
+    r := ratio
+    ? r < 0.0 { r = 0.0 }
+    ? r > 1.0 { r = 1.0 }
+    win_color(ctx["btn_bg"])
+    win_rect(x, y, w, h)
+    win_color(ctx["accent"])
+    win_rect(x + 1, y + 1, int(float(w - 2) * r), h - 2)
+    win_color(ctx["border"])
+    win_rect_outline(x, y, w, h, 1)
+} => ui_progress
+
+q'(ctx: map, id: str, x: int, y: int, w: int, h: int, text: str) {
+    over := ui_hit(ctx, x, y, w, h)
+    ? ctx["mpressed"] {
+        ? over {
+            ctx["focused"] = id
+        } ! ? ctx["focused"] == id {
+            ctx["focused"] = ""
+        }
+    }
+    out := text
+    ? ctx["focused"] == id {
+        ch := ctx["ch"]
+        ? len(ch) > 0 {
+            ? ch == "\b" {
+                ? len(out) > 0 {
+                    out = slice(out, 0, len(out) - 1)
+                }
+            } ! ? ch != "\n" && ch != "\r" {
+                out = out + ch
+            }
+        }
+    }
+
+    win_color(ctx["bg"])
+    win_rect(x, y, w, h)
+    bcol := ctx["border"]
+    ? ctx["focused"] == id { bcol = ctx["accent"] }
+    win_color(bcol)
+    win_rect_outline(x, y, w, h, 1)
+    win_clip(x + 4, y + 2, w - 8, h - 4)
+    win_color(ctx["text"])
+    win_text(x + 6, y + (h - 14) / 2, out, 2)
+    win_clip_reset()
+    ^ out
+} => ui_textbox

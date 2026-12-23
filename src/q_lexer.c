@@ -214,7 +214,33 @@ static QToken qlex_next(QLexer *lx) {
         return qlex_make_tok(lx, QTOK_QFN, start, 2, line, col);
     }
 
-    /* Numbers: careful not to eat '..' as decimal point */
+    /* Numbers: hex (0x...), binary (0b...), decimal & float (careful not to eat '..') */
+    if (lx->p[0] == '0' && (lx->p[1] == 'x' || lx->p[1] == 'X') && isxdigit((unsigned char)lx->p[2])) {
+        qlex_adv(lx); qlex_adv(lx);
+        while (isxdigit((unsigned char)*lx->p) || *lx->p == '_') qlex_adv(lx);
+        QToken tk = qlex_make_tok(lx, QTOK_INT, start, (int)(lx->p - start), line, col);
+        uint64_t val = 0;
+        for (const char *q = start + 2; q < lx->p; q++) {
+            if (*q == '_') continue;
+            uint64_t d = (*q >= '0' && *q <= '9') ? (uint64_t)(*q - '0') :
+                         (*q >= 'a' && *q <= 'f') ? (uint64_t)(*q - 'a' + 10) : (uint64_t)(*q - 'A' + 10);
+            val = (val << 4) | d;
+        }
+        tk.ival = (int64_t)val;
+        return tk;
+    }
+    if (lx->p[0] == '0' && (lx->p[1] == 'b' || lx->p[1] == 'B') && (lx->p[2] == '0' || lx->p[2] == '1')) {
+        qlex_adv(lx); qlex_adv(lx);
+        while (*lx->p == '0' || *lx->p == '1' || *lx->p == '_') qlex_adv(lx);
+        QToken tk = qlex_make_tok(lx, QTOK_INT, start, (int)(lx->p - start), line, col);
+        uint64_t val = 0;
+        for (const char *q = start + 2; q < lx->p; q++) {
+            if (*q == '_') continue;
+            val = (val << 1) | (uint64_t)(*q - '0');
+        }
+        tk.ival = (int64_t)val;
+        return tk;
+    }
     if (isdigit((unsigned char)*lx->p)) {
         while (isdigit((unsigned char)*lx->p)) qlex_adv(lx);
         int is_float = 0;

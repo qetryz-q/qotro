@@ -41,6 +41,12 @@ static const unsigned char *q_vfs_lookup(QVfs *vfs, const char *path, size_t *ou
 }
 
 static char *q_read_text_disk_or_vfs(QVM *vm, const char *path, size_t *out_len) {
+#ifndef _WIN32
+    {
+        struct stat st;
+        if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) return NULL;
+    }
+#endif
     FILE *f = fopen(path, "rb");
     if (f) {
         fseek(f, 0, SEEK_END);
@@ -1010,7 +1016,36 @@ static int q_win_w = 0, q_win_h = 0;
 static uint32_t q_win_col = 0xFFFFFFu;
 static int q_win_is_open = 0;
 static unsigned char q_keys[256];
+static unsigned char q_keys_prev[256];
 static int q_mx = 0, q_my = 0, q_mdown = 0;
+static unsigned char q_mouse_btns[3];
+static unsigned char q_mouse_btns_prev[3];
+static int q_mouse_wheel_delta = 0;
+static int q_last_char = 0;
+static int q_clip_on = 0, q_clip_x0 = 0, q_clip_y0 = 0, q_clip_x1 = 0, q_clip_y1 = 0;
+
+static int q_key_name_to_vk(const char *k) {
+    if (!k || !k[0]) return 0;
+    if (!k[1]) return toupper((unsigned char)k[0]);
+    if (!strcmp(k, "up")) return 0x26;
+    if (!strcmp(k, "down")) return 0x28;
+    if (!strcmp(k, "left")) return 0x25;
+    if (!strcmp(k, "right")) return 0x27;
+    if (!strcmp(k, "space")) return 0x20;
+    if (!strcmp(k, "enter")) return 0x0D;
+    if (!strcmp(k, "esc")) return 0x1B;
+    if (!strcmp(k, "shift")) return 0x10;
+    if (!strcmp(k, "ctrl")) return 0x11;
+    if (!strcmp(k, "alt")) return 0x12;
+    if (!strcmp(k, "tab")) return 0x09;
+    if (!strcmp(k, "backspace")) return 0x08;
+    if (!strcmp(k, "delete")) return 0x2E;
+    if (k[0] == 'f' || k[0] == 'F') {
+        int n = atoi(k + 1);
+        if (n >= 1 && n <= 12) return 0x6F + n;
+    }
+    return 0;
+}
 
 static const unsigned char q_font5x7[64][5] = {
     {0x00,0x00,0x00,0x00,0x00},{0x00,0x00,0x5F,0x00,0x00},{0x00,0x07,0x00,0x07,0x00},{0x14,0x7F,0x14,0x7F,0x14},
@@ -1048,8 +1083,14 @@ static LRESULT CALLBACK q_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_KEYDOWN: if (wp < 256) q_keys[wp] = 1; if (wp == VK_ESCAPE) { q_win_is_open = 0; DestroyWindow(hwnd); } return 0;
         case WM_KEYUP: if (wp < 256) q_keys[wp] = 0; return 0;
         case WM_MOUSEMOVE: q_mx = (int)(short)LOWORD(lp); q_my = (int)(short)HIWORD(lp); return 0;
-        case WM_LBUTTONDOWN: q_mdown = 1; return 0;
-        case WM_LBUTTONUP: q_mdown = 0; return 0;
+        case WM_LBUTTONDOWN: q_mdown = 1; q_mouse_btns[0] = 1; return 0;
+        case WM_LBUTTONUP: q_mdown = 0; q_mouse_btns[0] = 0; return 0;
+        case WM_RBUTTONDOWN: q_mouse_btns[1] = 1; return 0;
+        case WM_RBUTTONUP: q_mouse_btns[1] = 0; return 0;
+        case WM_MBUTTONDOWN: q_mouse_btns[2] = 1; return 0;
+        case WM_MBUTTONUP: q_mouse_btns[2] = 0; return 0;
+        case WM_MOUSEWHEEL: q_mouse_wheel_delta += (int)(short)HIWORD(wp) / 120; return 0;
+        case WM_CHAR: q_last_char = (int)(wp & 0xFF); return 0;
         case WM_PAINT: { PAINTSTRUCT ps; HDC hdc = BeginPaint(hwnd, &ps); q_win_blit(hdc); EndPaint(hwnd, &ps); return 0; }
         default: return DefWindowProcA(hwnd, msg, wp, lp);
     }
@@ -1058,13 +1099,16 @@ static LRESULT CALLBACK q_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 static void q_win_put(int x, int y, uint32_t col) {
     if (!q_win_fb || x < 0 || y < 0 || x >= q_win_w || y >= q_win_h) return;
+    if (q_clip_on && (x < q_clip_x0 || y < q_clip_y0 || x >= q_clip_x1 || y >= q_clip_y1)) return;
     q_win_fb[y * q_win_w + x] = col & 0xFFFFFFu;
 }
 
 static void q_win_rect_draw(int x, int y, int w, int h) {
     if (!q_win_fb || w <= 0 || h <= 0) return;
-    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
-    int x1 = x + w > q_win_w ? q_win_w : x + w, y1 = y + h > q_win_h ? q_win_h : y + h;
+    int cx0 = q_clip_on ? q_clip_x0 : 0, cy0 = q_clip_on ? q_clip_y0 : 0;
+    int cx1 = q_clip_on ? q_clip_x1 : q_win_w, cy1 = q_clip_on ? q_clip_y1 : q_win_h;
+    int x0 = x < cx0 ? cx0 : x, y0 = y < cy0 ? cy0 : y;
+    int x1 = x + w > cx1 ? cx1 : x + w, y1 = y + h > cy1 ? cy1 : y + h;
     uint32_t c = q_win_col & 0xFFFFFFu;
     for (int py = y0; py < y1; py++) {
         uint32_t *row = q_win_fb + py * q_win_w;
@@ -1225,6 +1269,7 @@ static QVal qbi_len(QVM *vm, int argc, QVal *args) {
     if (o->type == QOBJ_TUPLE) return Q_INT(((QObjTuple *)o)->len);
     if (o->type == QOBJ_STR) return Q_INT(((QObjStr *)o)->len);
     if (o->type == QOBJ_MAP) return Q_INT(((QObjMap *)o)->len);
+    if (o->type == QOBJ_BYTES) return Q_INT(((QObjBytes *)o)->len);
     if (o->type == QOBJ_RANGE) {
         QObjRange *r = (QObjRange *)o;
         int64_t d = r->end - r->start + (r->inclusive ? 1 : 0);
@@ -1257,8 +1302,15 @@ static QVal qbi_slice(QVM *vm, int argc, QVal *args) {
     } else if (Q_IS_OBJ_TYPE(args[0], QOBJ_STR)) {
         QObjStr *st = (QObjStr *)args[0].as.o;
         if (argc < 3) e = st->len;
-        if (s < 0) s = 0; if (e > st->len) e = st->len;
+        if (s < 0) s = 0;
+        if (e > st->len) e = st->len;
         return Q_OBJ(e > s ? q_str_new(vm, st->data + s, e - s) : q_str_cstr(vm, ""));
+    } else if (Q_IS_OBJ_TYPE(args[0], QOBJ_BYTES)) {
+        QObjBytes *b = (QObjBytes *)args[0].as.o;
+        if (argc < 3) e = b->len;
+        if (s < 0) s = 0;
+        if (e > b->len) e = b->len;
+        return Q_OBJ(e > s ? q_bytes_from_data(vm, b->data + s, e - s) : q_bytes_new(vm, 0));
     }
     return Q_OBJ(out);
 }
@@ -1643,7 +1695,14 @@ static QVal qbi_read_bytes(QVM *vm, int argc, QVal *args) {
 }
 static QVal qbi_write_bytes(QVM *vm, int argc, QVal *args) {
     if (!q_check_pure(vm, "write_bytes")) return Q_BOOL(0);
-    if (argc < 2 || !Q_IS_OBJ_TYPE(args[1], QOBJ_ARR)) return Q_BOOL(0);
+    if (argc < 2) return Q_BOOL(0);
+    if (Q_IS_OBJ_TYPE(args[1], QOBJ_BYTES)) {
+        QObjBytes *b = (QObjBytes *)args[1].as.o;
+        FILE *f = fopen(q_arg_s(vm, argc, args, 0)->data, "wb"); if (!f) return Q_BOOL(0);
+        if (b->len > 0) fwrite(b->data, 1, (size_t)b->len, f);
+        fclose(f); return Q_BOOL(1);
+    }
+    if (!Q_IS_OBJ_TYPE(args[1], QOBJ_ARR)) return Q_BOOL(0);
     FILE *f = fopen(q_arg_s(vm, argc, args, 0)->data, "wb"); if (!f) return Q_BOOL(0);
     QObjArr *a = (QObjArr *)args[1].as.o;
     unsigned char buf[4096]; int64_t i = 0;
@@ -1943,7 +2002,11 @@ static QVal qbi_win_open(QVM *vm, int argc, QVal *args) {
     if (w < 16) w = 16; if (w > 2560) w = 2560;
     if (h < 16) h = 16; if (h > 1440) h = 1440;
     free(q_win_fb); q_win_fb = (uint32_t *)calloc((size_t)w * (size_t)h, sizeof(uint32_t));
-    q_win_w = w; q_win_h = h; memset(q_keys, 0, sizeof(q_keys)); q_mx = q_my = q_mdown = 0; q_win_is_open = 1;
+    q_win_w = w; q_win_h = h;
+    memset(q_keys, 0, sizeof(q_keys)); memset(q_keys_prev, 0, sizeof(q_keys_prev));
+    memset(q_mouse_btns, 0, sizeof(q_mouse_btns)); memset(q_mouse_btns_prev, 0, sizeof(q_mouse_btns_prev));
+    q_mx = q_my = q_mdown = q_mouse_wheel_delta = q_last_char = q_clip_on = 0;
+    q_win_is_open = 1;
 #ifdef _WIN32
     HINSTANCE hi = GetModuleHandleA(NULL);
     if (!q_win_reg) {
@@ -1965,6 +2028,10 @@ static QVal qbi_win_open(QVM *vm, int argc, QVal *args) {
 }
 static QVal qbi_win_poll(QVM *vm, int argc, QVal *args) {
     (void)vm; (void)argc; (void)args;
+    memcpy(q_keys_prev, q_keys, sizeof(q_keys));
+    memcpy(q_mouse_btns_prev, q_mouse_btns, sizeof(q_mouse_btns));
+    q_mouse_wheel_delta = 0;
+    q_last_char = 0;
 #ifdef _WIN32
     MSG msg;
     while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
@@ -2056,15 +2123,7 @@ static QVal qbi_win_save(QVM *vm, int argc, QVal *args) {
     free(row); fclose(f); return Q_BOOL(1);
 }
 static QVal qbi_key_down(QVM *vm, int argc, QVal *args) {
-    const char *k = q_arg_s(vm, argc, args, 0)->data;
-    int vk = 0;
-    if (!k[0]) return Q_BOOL(0);
-    if (!k[1]) vk = toupper((unsigned char)k[0]);
-    else if (!strcmp(k, "up")) vk = 0x26; else if (!strcmp(k, "down")) vk = 0x28;
-    else if (!strcmp(k, "left")) vk = 0x25; else if (!strcmp(k, "right")) vk = 0x27;
-    else if (!strcmp(k, "space")) vk = 0x20; else if (!strcmp(k, "enter")) vk = 0x0D;
-    else if (!strcmp(k, "esc")) vk = 0x1B; else if (!strcmp(k, "shift")) vk = 0x10;
-    else if (!strcmp(k, "ctrl")) vk = 0x11;
+    int vk = q_key_name_to_vk(q_arg_s(vm, argc, args, 0)->data);
     if (vk <= 0 || vk >= 256) return Q_BOOL(0);
 #ifdef _WIN32
     if (GetAsyncKeyState(vk) & 0x8000) return Q_BOOL(1);
@@ -2073,7 +2132,19 @@ static QVal qbi_key_down(QVM *vm, int argc, QVal *args) {
 }
 static QVal qbi_mouse_x(QVM *vm, int argc, QVal *args) { (void)vm; (void)argc; (void)args; return Q_INT(q_mx); }
 static QVal qbi_mouse_y(QVM *vm, int argc, QVal *args) { (void)vm; (void)argc; (void)args; return Q_INT(q_my); }
-static QVal qbi_mouse_down(QVM *vm, int argc, QVal *args) { (void)vm; (void)argc; (void)args; return Q_BOOL(q_mdown != 0); }
+static QVal qbi_mouse_down(QVM *vm, int argc, QVal *args) {
+    (void)vm;
+    if (argc == 0) return Q_BOOL(q_mdown != 0 || q_mouse_btns[0] != 0);
+    int b = 0;
+    if (Q_IS_INT(args[0])) b = (int)args[0].as.i;
+    else if (Q_IS_OBJ_TYPE(args[0], QOBJ_STR)) {
+        const char *s = ((QObjStr *)args[0].as.o)->data;
+        if (!strcmp(s, "right") || !strcmp(s, "r")) b = 1;
+        else if (!strcmp(s, "middle") || !strcmp(s, "m")) b = 2;
+    }
+    if (b < 0 || b > 2) return Q_BOOL(0);
+    return Q_BOOL(q_mouse_btns[b] != 0 || (b == 0 && q_mdown != 0));
+}
 static QVal qbi_app_window(QVM *vm, int argc, QVal *args) {
     if (!q_check_pure(vm, "app_window")) return Q_BOOL(0);
     const char *url = q_arg_s(vm, argc, args, 0)->data;
@@ -2211,6 +2282,474 @@ static QVal qbi_bytes_str(QVM *vm, int argc, QVal *args) {
     return Q_OBJ(s);
 }
 
+
+/* Mutable Bytes & Raw Pointer Builtins (v1.2.0 Stage 1) */
+static QVal qbi_bytes(QVM *vm, int argc, QVal *args) {
+    if (argc == 0 || Q_IS_NIL(args[0])) return Q_OBJ(q_bytes_new(vm, 0));
+    if (Q_IS_INT(args[0])) {
+        int64_t n = args[0].as.i;
+        if (n < 0) n = 0;
+        return Q_OBJ(q_bytes_new(vm, n));
+    }
+    if (Q_IS_OBJ_TYPE(args[0], QOBJ_STR)) {
+        QObjStr *s = (QObjStr *)args[0].as.o;
+        return Q_OBJ(q_bytes_from_data(vm, (const uint8_t *)s->data, s->len));
+    }
+    if (Q_IS_OBJ_TYPE(args[0], QOBJ_BYTES)) {
+        QObjBytes *b = (QObjBytes *)args[0].as.o;
+        return Q_OBJ(q_bytes_from_data(vm, b->data, b->len));
+    }
+    if (Q_IS_OBJ_TYPE(args[0], QOBJ_ARR)) {
+        QObjArr *a = (QObjArr *)args[0].as.o;
+        QObjBytes *b = q_bytes_new(vm, a->len);
+        for (int64_t i = 0; i < a->len; i++) {
+            b->data[i] = (uint8_t)(Q_IS_INT(a->data[i]) ? (a->data[i].as.i & 0xFF) : 0);
+        }
+        return Q_OBJ(b);
+    }
+    q_vm_raise_str(vm, "Type error: bytes() expects int, str, arr, or bytes (got '%s')", q_val_typeof(args[0]));
+    return Q_NIL;
+}
+
+static QObjBytes *q_expect_bytes(QVM *vm, int argc, QVal *args, int idx, const char *fn) {
+    if (idx >= argc || !Q_IS_OBJ_TYPE(args[idx], QOBJ_BYTES)) {
+        q_vm_raise_str(vm, "Type error: %s() expects bytes argument %d", fn, idx + 1);
+        return NULL;
+    }
+    return (QObjBytes *)args[idx].as.o;
+}
+
+static QVal qbi_bytes_len(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_len");
+    return b ? Q_INT(b->len) : Q_INT(0);
+}
+static QVal qbi_bytes_cap(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_cap");
+    return b ? Q_INT(b->cap) : Q_INT(0);
+}
+static QVal qbi_bytes_push(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_push");
+    if (!b) return Q_INT(0);
+    if (b->external) { q_vm_raise_str(vm, "Error: cannot resize external pointer bytes view"); return Q_INT(b->len); }
+    q_bytes_push(vm, b, (uint8_t)(q_arg_i(argc, args, 1, 0) & 0xFF));
+    return Q_INT(b->len);
+}
+static QVal qbi_bytes_append(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_append");
+    if (!b || argc < 2) return Q_INT(b ? b->len : 0);
+    if (b->external) { q_vm_raise_str(vm, "Error: cannot append to external pointer bytes view"); return Q_INT(b->len); }
+    if (Q_IS_OBJ_TYPE(args[1], QOBJ_BYTES)) {
+        QObjBytes *s = (QObjBytes *)args[1].as.o;
+        if (s == b) {
+            int64_t n = b->len;
+            q_bytes_reserve(vm, b, n * 2);
+            if (n > 0) memcpy(b->data + n, b->data, (size_t)n);
+            b->len = n * 2;
+        } else {
+            q_bytes_append_raw(vm, b, s->data, s->len);
+        }
+    } else if (Q_IS_OBJ_TYPE(args[1], QOBJ_STR)) {
+        QObjStr *s = (QObjStr *)args[1].as.o;
+        q_bytes_append_raw(vm, b, (const uint8_t *)s->data, s->len);
+    } else if (Q_IS_OBJ_TYPE(args[1], QOBJ_ARR)) {
+        QObjArr *a = (QObjArr *)args[1].as.o;
+        q_bytes_reserve(vm, b, b->len + a->len);
+        for (int64_t i = 0; i < a->len; i++) {
+            b->data[b->len++] = (uint8_t)(Q_IS_INT(a->data[i]) ? (a->data[i].as.i & 0xFF) : 0);
+        }
+    } else if (Q_IS_INT(args[1])) {
+        q_bytes_push(vm, b, (uint8_t)(args[1].as.i & 0xFF));
+    }
+    return Q_INT(b->len);
+}
+static QVal qbi_bytes_resize(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_resize");
+    if (!b) return Q_INT(0);
+    if (b->external) { q_vm_raise_str(vm, "Error: cannot resize external pointer bytes view"); return Q_INT(b->len); }
+    int64_t n = q_arg_i(argc, args, 1, 0);
+    if (n < 0) n = 0;
+    if (n > b->len) {
+        q_bytes_reserve(vm, b, n);
+        memset(b->data + b->len, 0, (size_t)(n - b->len));
+    }
+    b->len = n;
+    return Q_INT(b->len);
+}
+static QVal qbi_bytes_clear(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_clear");
+    if (!b) return Q_NIL;
+    if (!b->external) b->len = 0;
+    return Q_NIL;
+}
+static QVal qbi_bytes_fill(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_fill");
+    if (!b) return Q_NIL;
+    uint8_t val = (uint8_t)(q_arg_i(argc, args, 1, 0) & 0xFF);
+    int64_t start = q_arg_i(argc, args, 2, 0);
+    int64_t count = argc >= 4 ? q_arg_i(argc, args, 3, b->len - start) : (b->len - start);
+    if (start < 0) start = 0;
+    if (start >= b->len || count <= 0) return Q_OBJ(b);
+    if (start + count > b->len) count = b->len - start;
+    memset(b->data + start, val, (size_t)count);
+    return Q_OBJ(b);
+}
+static QVal qbi_bytes_copy(QVM *vm, int argc, QVal *args) {
+    QObjBytes *dst = q_expect_bytes(vm, argc, args, 0, "bytes_copy");
+    if (!dst || argc < 5) return Q_INT(0);
+    int64_t doff = q_arg_i(argc, args, 1, 0);
+    const uint8_t *sptr = NULL; int64_t slen = 0;
+    if (Q_IS_OBJ_TYPE(args[2], QOBJ_BYTES)) {
+        QObjBytes *src = (QObjBytes *)args[2].as.o;
+        sptr = src->data; slen = src->len;
+    } else if (Q_IS_OBJ_TYPE(args[2], QOBJ_STR)) {
+        QObjStr *src = (QObjStr *)args[2].as.o;
+        sptr = (const uint8_t *)src->data; slen = src->len;
+    } else {
+        q_vm_raise_str(vm, "Type error: bytes_copy() source must be bytes or str");
+        return Q_INT(0);
+    }
+    int64_t soff = q_arg_i(argc, args, 3, 0);
+    int64_t cnt = q_arg_i(argc, args, 4, 0);
+    if (doff < 0 || soff < 0 || cnt <= 0 || doff >= dst->len || soff >= slen) return Q_INT(0);
+    if (doff + cnt > dst->len) cnt = dst->len - doff;
+    if (soff + cnt > slen) cnt = slen - soff;
+    memmove(dst->data + doff, sptr + soff, (size_t)cnt);
+    return Q_INT(cnt);
+}
+static QVal qbi_bytes_slice(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_slice");
+    if (!b) return Q_OBJ(q_bytes_new(vm, 0));
+    int64_t s = q_arg_i(argc, args, 1, 0);
+    int64_t e = argc >= 3 ? q_arg_i(argc, args, 2, b->len) : b->len;
+    if (s < 0) s += b->len;
+    if (e < 0) e += b->len;
+    if (s < 0) s = 0;
+    if (e > b->len) e = b->len;
+    if (e <= s) return Q_OBJ(q_bytes_new(vm, 0));
+    return Q_OBJ(q_bytes_from_data(vm, b->data + s, e - s));
+}
+static QVal qbi_bytes_find(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_find");
+    if (!b || argc < 2) return Q_INT(-1);
+    int64_t start = q_arg_i(argc, args, 2, 0);
+    if (start < 0) start = 0;
+    if (start >= b->len) return Q_INT(-1);
+    if (Q_IS_INT(args[1])) {
+        uint8_t needle = (uint8_t)(args[1].as.i & 0xFF);
+        for (int64_t i = start; i < b->len; i++) if (b->data[i] == needle) return Q_INT(i);
+        return Q_INT(-1);
+    }
+    const uint8_t *np = NULL; int64_t nl = 0;
+    if (Q_IS_OBJ_TYPE(args[1], QOBJ_BYTES)) { np = ((QObjBytes *)args[1].as.o)->data; nl = ((QObjBytes *)args[1].as.o)->len; }
+    else if (Q_IS_OBJ_TYPE(args[1], QOBJ_STR)) { np = (const uint8_t *)((QObjStr *)args[1].as.o)->data; nl = ((QObjStr *)args[1].as.o)->len; }
+    if (nl <= 0) return Q_INT(start);
+    if (nl > b->len - start) return Q_INT(-1);
+    for (int64_t i = start; i <= b->len - nl; i++) {
+        if (memcmp(b->data + i, np, (size_t)nl) == 0) return Q_INT(i);
+    }
+    return Q_INT(-1);
+}
+static QVal qbi_bytes_to_str(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_to_str");
+    if (!b) return Q_OBJ(q_str_cstr(vm, ""));
+    return Q_OBJ(q_str_new(vm, (const char *)b->data, b->len));
+}
+static QVal qbi_bytes_to_arr(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_to_arr");
+    if (!b) return Q_OBJ(q_arr_new(vm, 0));
+    QObjArr *a = q_arr_new(vm, b->len);
+    for (int64_t i = 0; i < b->len; i++) q_arr_push(vm, a, Q_INT((int64_t)b->data[i]));
+    return Q_OBJ(a);
+}
+static QVal qbi_bytes_to_hex(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_to_hex");
+    if (!b || b->len == 0) return Q_OBJ(q_str_cstr(vm, ""));
+    static const char hex[] = "0123456789abcdef";
+    char *buf = (char *)malloc((size_t)b->len * 2 + 1);
+    for (int64_t i = 0; i < b->len; i++) {
+        buf[i * 2] = hex[(b->data[i] >> 4) & 0xF];
+        buf[i * 2 + 1] = hex[b->data[i] & 0xF];
+    }
+    buf[b->len * 2] = '\0';
+    QObjStr *r = q_str_new(vm, buf, b->len * 2);
+    free(buf);
+    return Q_OBJ(r);
+}
+static int q_hex_nibble(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+static QVal qbi_bytes_from_hex(QVM *vm, int argc, QVal *args) {
+    QObjStr *s = q_arg_s(vm, argc, args, 0);
+    QObjBytes *b = q_bytes_new(vm, 0);
+    q_push_root(vm, (QObj *)b);
+    int hi = -1;
+    for (int64_t i = 0; i < s->len; i++) {
+        int nib = q_hex_nibble(s->data[i]);
+        if (nib < 0) continue;
+        if (hi < 0) hi = nib;
+        else { q_bytes_push(vm, b, (uint8_t)((hi << 4) | nib)); hi = -1; }
+    }
+    q_pop_roots(vm, 1);
+    return Q_OBJ(b);
+}
+
+static QVal qbi_bytes_read_file(QVM *vm, int argc, QVal *args) {
+    if (!q_check_pure(vm, "bytes_read_file")) return Q_NIL;
+    const char *p = q_arg_s(vm, argc, args, 0)->data;
+    FILE *f = fopen(p, "rb");
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (sz < 0) sz = 0;
+        QObjBytes *b = q_bytes_new(vm, (int64_t)sz);
+        if (sz > 0) {
+            size_t nr = fread(b->data, 1, (size_t)sz, f);
+            b->len = (int64_t)nr;
+        }
+        fclose(f);
+        return Q_OBJ(b);
+    }
+    if (vm->vfs) {
+        size_t vl = 0;
+        const unsigned char *vd = q_vfs_lookup(vm->vfs, p, &vl);
+        if (vd) return Q_OBJ(q_bytes_from_data(vm, vd, (int64_t)vl));
+    }
+    return Q_OBJ(q_bytes_new(vm, 0));
+}
+static QVal qbi_bytes_write_file(QVM *vm, int argc, QVal *args) {
+    if (!q_check_pure(vm, "bytes_write_file")) return Q_BOOL(0);
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 1, "bytes_write_file");
+    if (!b) return Q_BOOL(0);
+    FILE *f = fopen(q_arg_s(vm, argc, args, 0)->data, "wb");
+    if (!f) return Q_BOOL(0);
+    if (b->len > 0) fwrite(b->data, 1, (size_t)b->len, f);
+    fclose(f);
+    return Q_BOOL(1);
+}
+
+/* Typed Little-Endian / Big-Endian Accessors */
+static int q_bytes_check_range(QVM *vm, QObjBytes *b, int64_t off, int64_t sz, const char *fn) {
+    if (off < 0 || off + sz > b->len) {
+        q_vm_raise_str(vm, "Index error: %s offset %" PRId64 " (+%" PRId64 ") out of bounds (len %" PRId64 ")", fn, off, sz, b->len);
+        return 0;
+    }
+    return 1;
+}
+static QVal qbi_bytes_get_u8(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_get_u8");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 1, "bytes_get_u8")) return Q_INT(0);
+    return Q_INT((int64_t)b->data[off]);
+}
+static QVal qbi_bytes_set_u8(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_set_u8");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 1, "bytes_set_u8")) return Q_NIL;
+    b->data[off] = (uint8_t)(q_arg_i(argc, args, 2, 0) & 0xFF);
+    return Q_NIL;
+}
+static QVal qbi_bytes_get_u16_le(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_get_u16_le");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 2, "bytes_get_u16_le")) return Q_INT(0);
+    uint16_t v = (uint16_t)b->data[off] | ((uint16_t)b->data[off + 1] << 8);
+    return Q_INT((int64_t)v);
+}
+static QVal qbi_bytes_get_u16_be(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_get_u16_be");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 2, "bytes_get_u16_be")) return Q_INT(0);
+    uint16_t v = ((uint16_t)b->data[off] << 8) | (uint16_t)b->data[off + 1];
+    return Q_INT((int64_t)v);
+}
+static QVal qbi_bytes_set_u16_le(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_set_u16_le");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 2, "bytes_set_u16_le")) return Q_NIL;
+    uint16_t v = (uint16_t)q_arg_i(argc, args, 2, 0);
+    b->data[off] = (uint8_t)(v & 0xFF);
+    b->data[off + 1] = (uint8_t)((v >> 8) & 0xFF);
+    return Q_NIL;
+}
+static QVal qbi_bytes_set_u16_be(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_set_u16_be");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 2, "bytes_set_u16_be")) return Q_NIL;
+    uint16_t v = (uint16_t)q_arg_i(argc, args, 2, 0);
+    b->data[off] = (uint8_t)((v >> 8) & 0xFF);
+    b->data[off + 1] = (uint8_t)(v & 0xFF);
+    return Q_NIL;
+}
+static QVal qbi_bytes_get_u32_le(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_get_u32_le");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 4, "bytes_get_u32_le")) return Q_INT(0);
+    uint32_t v = (uint32_t)b->data[off] | ((uint32_t)b->data[off + 1] << 8) |
+                 ((uint32_t)b->data[off + 2] << 16) | ((uint32_t)b->data[off + 3] << 24);
+    return Q_INT((int64_t)v);
+}
+static QVal qbi_bytes_get_u32_be(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_get_u32_be");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 4, "bytes_get_u32_be")) return Q_INT(0);
+    uint32_t v = ((uint32_t)b->data[off] << 24) | ((uint32_t)b->data[off + 1] << 16) |
+                 ((uint32_t)b->data[off + 2] << 8) | (uint32_t)b->data[off + 3];
+    return Q_INT((int64_t)v);
+}
+static QVal qbi_bytes_get_i32_le(QVM *vm, int argc, QVal *args) {
+    QVal r = qbi_bytes_get_u32_le(vm, argc, args);
+    return Q_INT((int64_t)(int32_t)(uint32_t)r.as.i);
+}
+static QVal qbi_bytes_get_i32_be(QVM *vm, int argc, QVal *args) {
+    QVal r = qbi_bytes_get_u32_be(vm, argc, args);
+    return Q_INT((int64_t)(int32_t)(uint32_t)r.as.i);
+}
+static QVal qbi_bytes_set_u32_le(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_set_u32_le");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 4, "bytes_set_u32_le")) return Q_NIL;
+    uint32_t v = (uint32_t)q_arg_i(argc, args, 2, 0);
+    b->data[off] = (uint8_t)(v & 0xFF);
+    b->data[off + 1] = (uint8_t)((v >> 8) & 0xFF);
+    b->data[off + 2] = (uint8_t)((v >> 16) & 0xFF);
+    b->data[off + 3] = (uint8_t)((v >> 24) & 0xFF);
+    return Q_NIL;
+}
+static QVal qbi_bytes_set_u32_be(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_set_u32_be");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 4, "bytes_set_u32_be")) return Q_NIL;
+    uint32_t v = (uint32_t)q_arg_i(argc, args, 2, 0);
+    b->data[off] = (uint8_t)((v >> 24) & 0xFF);
+    b->data[off + 1] = (uint8_t)((v >> 16) & 0xFF);
+    b->data[off + 2] = (uint8_t)((v >> 8) & 0xFF);
+    b->data[off + 3] = (uint8_t)(v & 0xFF);
+    return Q_NIL;
+}
+static QVal qbi_bytes_get_i64_le(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_get_i64_le");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 8, "bytes_get_i64_le")) return Q_INT(0);
+    uint64_t v = 0;
+    for (int i = 0; i < 8; i++) v |= ((uint64_t)b->data[off + i] << (i * 8));
+    return Q_INT((int64_t)v);
+}
+static QVal qbi_bytes_get_i64_be(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_get_i64_be");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 8, "bytes_get_i64_be")) return Q_INT(0);
+    uint64_t v = 0;
+    for (int i = 0; i < 8; i++) v = (v << 8) | (uint64_t)b->data[off + i];
+    return Q_INT((int64_t)v);
+}
+static QVal qbi_bytes_set_i64_le(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_set_i64_le");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 8, "bytes_set_i64_le")) return Q_NIL;
+    uint64_t v = (uint64_t)q_arg_i(argc, args, 2, 0);
+    for (int i = 0; i < 8; i++) b->data[off + i] = (uint8_t)((v >> (i * 8)) & 0xFF);
+    return Q_NIL;
+}
+static QVal qbi_bytes_set_i64_be(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_set_i64_be");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 8, "bytes_set_i64_be")) return Q_NIL;
+    uint64_t v = (uint64_t)q_arg_i(argc, args, 2, 0);
+    for (int i = 0; i < 8; i++) b->data[off + i] = (uint8_t)((v >> ((7 - i) * 8)) & 0xFF);
+    return Q_NIL;
+}
+static QVal qbi_bytes_get_f32_le(QVM *vm, int argc, QVal *args) {
+    QVal r = qbi_bytes_get_u32_le(vm, argc, args);
+    if (vm->has_err) return Q_FLOAT(0.0);
+    uint32_t bits = (uint32_t)r.as.i;
+    float f = 0.0f;
+    memcpy(&f, &bits, 4);
+    return Q_FLOAT((double)f);
+}
+static QVal qbi_bytes_set_f32_le(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_set_f32_le");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 4, "bytes_set_f32_le")) return Q_NIL;
+    float f = (float)q_arg_f(argc, args, 2, 0.0);
+    uint32_t bits = 0;
+    memcpy(&bits, &f, 4);
+    b->data[off] = (uint8_t)(bits & 0xFF);
+    b->data[off + 1] = (uint8_t)((bits >> 8) & 0xFF);
+    b->data[off + 2] = (uint8_t)((bits >> 16) & 0xFF);
+    b->data[off + 3] = (uint8_t)((bits >> 24) & 0xFF);
+    return Q_NIL;
+}
+static QVal qbi_bytes_get_f64_le(QVM *vm, int argc, QVal *args) {
+    QVal r = qbi_bytes_get_i64_le(vm, argc, args);
+    if (vm->has_err) return Q_FLOAT(0.0);
+    uint64_t bits = (uint64_t)r.as.i;
+    double d = 0.0;
+    memcpy(&d, &bits, 8);
+    return Q_FLOAT(d);
+}
+static QVal qbi_bytes_set_f64_le(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_set_f64_le");
+    int64_t off = q_arg_i(argc, args, 1, 0);
+    if (!b || !q_bytes_check_range(vm, b, off, 8, "bytes_set_f64_le")) return Q_NIL;
+    double d = q_arg_f(argc, args, 2, 0.0);
+    uint64_t bits = 0;
+    memcpy(&bits, &d, 8);
+    for (int i = 0; i < 8; i++) b->data[off + i] = (uint8_t)((bits >> (i * 8)) & 0xFF);
+    return Q_NIL;
+}
+
+/* Raw Pointer Interop */
+static QVal qbi_bytes_ptr(QVM *vm, int argc, QVal *args) {
+    QObjBytes *b = q_expect_bytes(vm, argc, args, 0, "bytes_ptr");
+    if (!b || !b->data) return Q_INT(0);
+    return Q_INT((int64_t)(uintptr_t)b->data);
+}
+static QVal qbi_bytes_from_ptr(QVM *vm, int argc, QVal *args) {
+    if (!q_check_pure(vm, "bytes_from_ptr")) return Q_NIL;
+    uintptr_t addr = (uintptr_t)(uint64_t)q_arg_i(argc, args, 0, 0);
+    int64_t len = q_arg_i(argc, args, 1, 0);
+    return Q_OBJ(q_bytes_from_ptr(vm, (uint8_t *)addr, len));
+}
+static QVal qbi_ptr_read_cstr(QVM *vm, int argc, QVal *args) {
+    if (!q_check_pure(vm, "ptr_read_cstr")) return Q_NIL;
+    const char *p = (const char *)(uintptr_t)(uint64_t)q_arg_i(argc, args, 0, 0);
+    if (!p) return Q_NIL;
+    int64_t max_len = argc >= 2 ? q_arg_i(argc, args, 1, 65536) : 65536;
+    if (max_len < 0) max_len = 0;
+    int64_t n = 0;
+    while (n < max_len && p[n] != '\0') n++;
+    return Q_OBJ(q_str_new(vm, p, n));
+}
+static QVal qbi_ptr_read_bytes(QVM *vm, int argc, QVal *args) {
+    if (!q_check_pure(vm, "ptr_read_bytes")) return Q_NIL;
+    const uint8_t *p = (const uint8_t *)(uintptr_t)(uint64_t)q_arg_i(argc, args, 0, 0);
+    int64_t len = q_arg_i(argc, args, 1, 0);
+    if (!p || len <= 0) return Q_OBJ(q_bytes_new(vm, 0));
+    return Q_OBJ(q_bytes_from_data(vm, p, len));
+}
+static QVal qbi_ptr_write_bytes(QVM *vm, int argc, QVal *args) {
+    if (!q_check_pure(vm, "ptr_write_bytes")) return Q_INT(0);
+    uint8_t *dst = (uint8_t *)(uintptr_t)(uint64_t)q_arg_i(argc, args, 0, 0);
+    if (!dst || argc < 2) return Q_INT(0);
+    const uint8_t *src = NULL; int64_t slen = 0;
+    if (Q_IS_OBJ_TYPE(args[1], QOBJ_BYTES)) { src = ((QObjBytes *)args[1].as.o)->data; slen = ((QObjBytes *)args[1].as.o)->len; }
+    else if (Q_IS_OBJ_TYPE(args[1], QOBJ_STR)) { src = (const uint8_t *)((QObjStr *)args[1].as.o)->data; slen = ((QObjStr *)args[1].as.o)->len; }
+    else return Q_INT(0);
+    int64_t n = argc >= 3 ? q_arg_i(argc, args, 2, slen) : slen;
+    if (n > slen) n = slen;
+    if (n <= 0) return Q_INT(0);
+    memcpy(dst, src, (size_t)n);
+    return Q_INT(n);
+}
+static QVal qbi_ptr_null(QVM *vm, int argc, QVal *args) {
+    (void)vm; (void)argc; (void)args;
+    return Q_INT(0);
+}
+
 static void q_register_builtins(QVM *vm) {
     q_def_bi(vm, "typeof", qbi_typeof, 1);
     q_def_bi(vm, "str", qbi_str, 1);
@@ -2345,4 +2884,48 @@ static void q_register_builtins(QVM *vm) {
     q_def_bi(vm, "chr", qbi_chr, 1);
     q_def_bi(vm, "str_bytes", qbi_str_bytes, 1);
     q_def_bi(vm, "bytes_str", qbi_bytes_str, 1);
+
+    q_def_bi(vm, "bytes", qbi_bytes, 1);
+    q_def_bi(vm, "bytes_len", qbi_bytes_len, 1);
+    q_def_bi(vm, "bytes_cap", qbi_bytes_cap, 1);
+    q_def_bi(vm, "bytes_push", qbi_bytes_push, 1);
+    q_def_bi(vm, "bytes_append", qbi_bytes_append, 1);
+    q_def_bi(vm, "bytes_resize", qbi_bytes_resize, 1);
+    q_def_bi(vm, "bytes_clear", qbi_bytes_clear, 1);
+    q_def_bi(vm, "bytes_fill", qbi_bytes_fill, 1);
+    q_def_bi(vm, "bytes_copy", qbi_bytes_copy, 1);
+    q_def_bi(vm, "bytes_slice", qbi_bytes_slice, 1);
+    q_def_bi(vm, "bytes_find", qbi_bytes_find, 1);
+    q_def_bi(vm, "bytes_to_str", qbi_bytes_to_str, 1);
+    q_def_bi(vm, "bytes_to_arr", qbi_bytes_to_arr, 1);
+    q_def_bi(vm, "bytes_to_hex", qbi_bytes_to_hex, 1);
+    q_def_bi(vm, "bytes_from_hex", qbi_bytes_from_hex, 1);
+    q_def_bi(vm, "bytes_read_file", qbi_bytes_read_file, 0);
+    q_def_bi(vm, "bytes_write_file", qbi_bytes_write_file, 0);
+    q_def_bi(vm, "bytes_get_u8", qbi_bytes_get_u8, 1);
+    q_def_bi(vm, "bytes_set_u8", qbi_bytes_set_u8, 1);
+    q_def_bi(vm, "bytes_get_u16_le", qbi_bytes_get_u16_le, 1);
+    q_def_bi(vm, "bytes_get_u16_be", qbi_bytes_get_u16_be, 1);
+    q_def_bi(vm, "bytes_set_u16_le", qbi_bytes_set_u16_le, 1);
+    q_def_bi(vm, "bytes_set_u16_be", qbi_bytes_set_u16_be, 1);
+    q_def_bi(vm, "bytes_get_u32_le", qbi_bytes_get_u32_le, 1);
+    q_def_bi(vm, "bytes_get_u32_be", qbi_bytes_get_u32_be, 1);
+    q_def_bi(vm, "bytes_get_i32_le", qbi_bytes_get_i32_le, 1);
+    q_def_bi(vm, "bytes_get_i32_be", qbi_bytes_get_i32_be, 1);
+    q_def_bi(vm, "bytes_set_u32_le", qbi_bytes_set_u32_le, 1);
+    q_def_bi(vm, "bytes_set_u32_be", qbi_bytes_set_u32_be, 1);
+    q_def_bi(vm, "bytes_get_i64_le", qbi_bytes_get_i64_le, 1);
+    q_def_bi(vm, "bytes_get_i64_be", qbi_bytes_get_i64_be, 1);
+    q_def_bi(vm, "bytes_set_i64_le", qbi_bytes_set_i64_le, 1);
+    q_def_bi(vm, "bytes_set_i64_be", qbi_bytes_set_i64_be, 1);
+    q_def_bi(vm, "bytes_get_f32_le", qbi_bytes_get_f32_le, 1);
+    q_def_bi(vm, "bytes_set_f32_le", qbi_bytes_set_f32_le, 1);
+    q_def_bi(vm, "bytes_get_f64_le", qbi_bytes_get_f64_le, 1);
+    q_def_bi(vm, "bytes_set_f64_le", qbi_bytes_set_f64_le, 1);
+    q_def_bi(vm, "bytes_ptr", qbi_bytes_ptr, 1);
+    q_def_bi(vm, "bytes_from_ptr", qbi_bytes_from_ptr, 0);
+    q_def_bi(vm, "ptr_read_cstr", qbi_ptr_read_cstr, 0);
+    q_def_bi(vm, "ptr_read_bytes", qbi_ptr_read_bytes, 0);
+    q_def_bi(vm, "ptr_write_bytes", qbi_ptr_write_bytes, 0);
+    q_def_bi(vm, "ptr_null", qbi_ptr_null, 1);
 }

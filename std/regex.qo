@@ -1,0 +1,14 @@
+;; Q'otro Standard Library — Regex Module (Compact NFA Engine, v1.2)
+
+form Regex {
+    pattern: str
+}
+
+q'(self: Regex, text: str) <pure> : bool => regex_match(self.pattern, text) => Regex::test
+q'(self: Regex, text: str) <pure> => regex_find(self.pattern, text) => Regex::find
+q'(self: Regex, text: str) <pure> : arr => regex_find_all(self.pattern, text) => Regex::find_all
+q'(self: Regex, text: str, repl: str) <pure> : str => regex_replace(self.pattern, text, repl) => Regex::replace
+q'(self: Regex, text: str) <pure> : arr => regex_split(self.pattern, text) => Regex::split
+
+q'(pattern: str) <pure> => Regex(pattern) => regex_compile
+q'(pattern: str, text: str) <pure> : bool => regex_match("^(" + pattern + ")$", text) => regex_full_match

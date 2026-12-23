@@ -726,6 +726,711 @@ static void q_jit_free_proto(QObjProto *p) {
     }
 }
 
+#elif defined(__x86_64__) || defined(_M_X64)
+
+/* ===== NATIVE x86-64 JIT COMPILER (Q'otro v1.2.0, SysV AMD64 & Win64 ABI) =====
+ *
+ * Register ABI inside JIT frame (callee-saved on both SysV & Win64):
+ *   rbx = QVM *vm
+ *   r12 = QObjClosure *cl
+ *   r13 = QVal *locals
+ *   r14 = QVal *sp           (synced to vm->sp around C helper calls)
+ *   r15 = QVal *consts       (proto->consts)
+ *   rbp = native frame pointer:
+ *     [rbp - 48] = QVal *out_res
+ *     [rbp - 56] = int64_t frame_id
+ *     [rbp - 64] = void *unwind_catch
+ *     [rbp - 72] = QVal *unwind_sp
+ */
+
+#define QX64_MAX_BUF 262144
+#define QX64_MAX_PATCH 16384
+
+typedef struct {
+    int jpos;       /* byte offset of rel32 immediate to patch */
+    int target_bc;  /* bytecode index, or -1 for epilogue, -2 for throw */
+} QX64Patch;
+
+typedef struct {
+    int imm_jpos;   /* byte offset of 8-byte imm64 address to patch */
+    int target_bc;
+} QX64AddrFix;
+
+static uint8_t     qx_buf[QX64_MAX_BUF];
+static int         qx_len = 0;
+static int        *qx_bc2j = NULL;
+static QX64Patch   qx_patches[QX64_MAX_PATCH];
+static int         qx_pcount = 0;
+static QX64AddrFix qx_afixes[256];
+static int         qx_acount = 0;
+
+/* Scalar-only C helpers (100% ABI-identical across SysV & Win64) */
+static void q_x64_bin_op(QVM *vm, int op) {
+    QVal b = *(--vm->sp);
+    QVal a = *(--vm->sp);
+    QVal r = q_bin_op(vm, op, a, b);
+    *vm->sp++ = r;
+}
+
+static void q_x64_neg_op(QVM *vm) {
+    QVal a = *(--vm->sp);
+    QVal r = q_neg_op(vm, a);
+    *vm->sp++ = r;
+}
+
+static void q_x64_not_op(QVM *vm) {
+    QVal a = *(--vm->sp);
+    *vm->sp++ = Q_BOOL(!q_val_truthy(a));
+}
+
+static int q_x64_truthy_pop(QVM *vm) {
+    QVal a = *(--vm->sp);
+    return q_val_truthy(a);
+}
+
+static int q_x64_truthy_peek(QVM *vm) {
+    QVal a = *(vm->sp - 1);
+    return q_val_truthy(a);
+}
+
+static void q_x64_exec_bc(QVM *vm, QObjClosure *cl, int pc) {
+    QObjProto *p = cl->proto;
+    int32_t *code = p->code;
+    int op = code[pc];
+    int32_t a1 = 0, a2 = 0, a3 = 0, a4 = 0;
+    if (op == QOP_CALL && p->locs) {
+        QLoc lc = p->locs[pc];
+        vm->cur_line = lc.line;
+        vm->cur_col = lc.col;
+        vm->cur_file_id = lc.file_id;
+    }
+    switch (op) {
+        case QOP_ITER_NEXT:
+            a1 = code[pc + 1]; a2 = code[pc + 2]; a3 = code[pc + 3]; a4 = code[pc + 4];
+            break;
+        case QOP_CHECK_DEFAULT:
+        case QOP_CALL_METHOD:
+        case QOP_CLOSURE:
+            a1 = code[pc + 1]; a2 = code[pc + 2];
+            break;
+        case QOP_CALL:
+        case QOP_GET_GLOBAL: case QOP_SET_GLOBAL: case QOP_DEF_GLOBAL: case QOP_DEF_GLOBAL_CONST:
+        case QOP_GET_UPVAL: case QOP_SET_UPVAL: case QOP_GET_STATE: case QOP_SET_STATE:
+        case QOP_CLOSE_UPVAL: case QOP_BUILD_ARR: case QOP_BUILD_TUPLE: case QOP_BUILD_MAP:
+        case QOP_BUILD_RANGE: case QOP_FIELD_GET: case QOP_FIELD_SET: case QOP_GET_METHOD:
+        case QOP_DEF_FORM: case QOP_ITER_INIT: case QOP_EMIT: case QOP_RECV:
+        case QOP_MATCH_CHECK_TUPLE:
+            a1 = code[pc + 1];
+            break;
+        default:
+            break;
+    }
+    q_vm_exec_op(vm, cl, op, a1, a2, a3, a4);
+}
+
+static inline void qx_u8(uint8_t b) {
+    if (qx_len < QX64_MAX_BUF) qx_buf[qx_len++] = b;
+}
+static inline void qx_u32(uint32_t v) {
+    qx_u8((uint8_t)(v & 0xFF));
+    qx_u8((uint8_t)((v >> 8) & 0xFF));
+    qx_u8((uint8_t)((v >> 16) & 0xFF));
+    qx_u8((uint8_t)((v >> 24) & 0xFF));
+}
+static inline void qx_u64(uint64_t v) {
+    qx_u32((uint32_t)(v & 0xFFFFFFFFu));
+    qx_u32((uint32_t)(v >> 32));
+}
+static inline void qx_patch32(int pos, int target) {
+    int32_t rel = (int32_t)(target - (pos + 4));
+    memcpy(qx_buf + pos, &rel, 4);
+}
+
+/* x86-64 register numbers */
+enum {
+    QX_RAX = 0, QX_RCX = 1, QX_RDX = 2, QX_RBX = 3,
+    QX_RSP = 4, QX_RBP = 5, QX_RSI = 6, QX_RDI = 7,
+    QX_R8  = 8, QX_R9  = 9, QX_R10 = 10, QX_R11 = 11,
+    QX_R12 = 12, QX_R13 = 13, QX_R14 = 14, QX_R15 = 15
+};
+
+#ifdef _WIN32
+#define QX_ARG1 QX_RCX
+#define QX_ARG2 QX_RDX
+#define QX_ARG3 QX_R8
+#define QX_ARG4 QX_R9
+#else
+#define QX_ARG1 QX_RDI
+#define QX_ARG2 QX_RSI
+#define QX_ARG3 QX_RDX
+#define QX_ARG4 QX_RCX
+#endif
+
+static void qx_rex(int w, int r, int x, int b) {
+    uint8_t v = 0x40u | (w ? 8u : 0u) | ((r & 8) ? 4u : 0u) | ((x & 8) ? 2u : 0u) | ((b & 8) ? 1u : 0u);
+    if (v != 0x40u) qx_u8(v);
+}
+
+static void qx_modrm_disp(int reg, int base, int32_t disp) {
+    int r = reg & 7, b = base & 7;
+    if (disp == 0 && b != 5) {
+        qx_u8((uint8_t)((r << 3) | b));
+        if (b == 4) qx_u8(0x24);
+    } else if (disp >= -128 && disp <= 127) {
+        qx_u8((uint8_t)(0x40 | (r << 3) | b));
+        if (b == 4) qx_u8(0x24);
+        qx_u8((uint8_t)(int8_t)disp);
+    } else {
+        qx_u8((uint8_t)(0x80 | (r << 3) | b));
+        if (b == 4) qx_u8(0x24);
+        qx_u32((uint32_t)disp);
+    }
+}
+
+static void qx_push(int reg) {
+    if (reg >= 8) qx_u8(0x41);
+    qx_u8((uint8_t)(0x50 + (reg & 7)));
+}
+static void qx_pop(int reg) {
+    if (reg >= 8) qx_u8(0x41);
+    qx_u8((uint8_t)(0x58 + (reg & 7)));
+}
+static void qx_mov_rr(int dst, int src) {
+    qx_rex(1, src, 0, dst);
+    qx_u8(0x89);
+    qx_u8((uint8_t)(0xC0 | ((src & 7) << 3) | (dst & 7)));
+}
+static void qx_mov_ri64(int dst, uint64_t imm) {
+    qx_rex(1, 0, 0, dst);
+    qx_u8((uint8_t)(0xB8 + (dst & 7)));
+    qx_u64(imm);
+}
+static void qx_mov_ri32(int dst, int32_t imm) {
+    if (dst >= 8) qx_u8(0x41);
+    qx_u8((uint8_t)(0xB8 + (dst & 7)));
+    qx_u32((uint32_t)imm);
+}
+static void qx_load64(int dst, int base, int32_t disp) {
+    qx_rex(1, dst, 0, base);
+    qx_u8(0x8B);
+    qx_modrm_disp(dst, base, disp);
+}
+static void qx_load32(int dst, int base, int32_t disp) {
+    qx_rex(0, dst, 0, base);
+    qx_u8(0x8B);
+    qx_modrm_disp(dst, base, disp);
+}
+static void qx_store64(int base, int32_t disp, int src) {
+    qx_rex(1, src, 0, base);
+    qx_u8(0x89);
+    qx_modrm_disp(src, base, disp);
+}
+static void qx_lea(int dst, int base, int32_t disp) {
+    qx_rex(1, dst, 0, base);
+    qx_u8(0x8D);
+    qx_modrm_disp(dst, base, disp);
+}
+static void qx_add_ri32(int dst, int32_t imm) {
+    qx_rex(1, 0, 0, dst);
+    if (imm >= -128 && imm <= 127) {
+        qx_u8(0x83); qx_u8((uint8_t)(0xC0 | (dst & 7))); qx_u8((uint8_t)(int8_t)imm);
+    } else {
+        qx_u8(0x81); qx_u8((uint8_t)(0xC0 | (dst & 7))); qx_u32((uint32_t)imm);
+    }
+}
+static void qx_sub_ri32(int dst, int32_t imm) {
+    qx_rex(1, 0, 0, dst);
+    if (imm >= -128 && imm <= 127) {
+        qx_u8(0x83); qx_u8((uint8_t)(0xE8 | (dst & 7))); qx_u8((uint8_t)(int8_t)imm);
+    } else {
+        qx_u8(0x81); qx_u8((uint8_t)(0xE8 | (dst & 7))); qx_u32((uint32_t)imm);
+    }
+}
+static void qx_call_abs(void *fn) {
+    qx_mov_ri64(QX_RAX, (uint64_t)(uintptr_t)fn);
+    qx_u8(0xFF); qx_u8(0xD0); /* call rax */
+}
+
+static void qx_sync_sp(void) {
+    qx_store64(QX_RBX, (int32_t)offsetof(QVM, sp), QX_R14);
+}
+static void qx_reload_sp(void) {
+    qx_load64(QX_R14, QX_RBX, (int32_t)offsetof(QVM, sp));
+}
+
+static void qx_check_err(void) {
+    /* cmp dword ptr [rbx + offsetof(QVM, has_err)], 0; jne throw */
+    qx_load32(QX_RAX, QX_RBX, (int32_t)offsetof(QVM, has_err));
+    qx_u8(0x85); qx_u8(0xC0); /* test eax, eax */
+    qx_u8(0x0F); qx_u8(0x85); /* jne rel32 */
+    qx_patches[qx_pcount++] = (QX64Patch){ qx_len, -2 };
+    qx_u32(0);
+}
+
+static void qx_emit_push_pair(int r_tag, int r_val) {
+    qx_store64(QX_R14, 0, r_tag);
+    qx_store64(QX_R14, 8, r_val);
+    qx_add_ri32(QX_R14, 16);
+}
+
+static void qx_emit_bin_fast(int op) {
+    /* Fast path when both operands are QVAL_INT (tag == 0) */
+    qx_load64(QX_RAX, QX_R14, -32); /* a.tag */
+    qx_rex(1, QX_RAX, 0, QX_R14);
+    qx_u8(0x0B); qx_modrm_disp(QX_RAX, QX_R14, -16); /* or rax, [r14 - 16] */
+    qx_u8(0x48); qx_u8(0x85); qx_u8(0xC0); /* test rax, rax */
+    qx_u8(0x0F); qx_u8(0x85); /* jne slow */
+    int j_slow = qx_len; qx_u32(0);
+
+    qx_load64(QX_RAX, QX_R14, -24); /* a.as.i */
+    qx_load64(QX_RCX, QX_R14, -8);  /* b.as.i */
+
+    int j_slow2 = -1;
+    if (op == QOP_ADD) {
+        qx_u8(0x48); qx_u8(0x01); qx_u8(0xC8); /* add rax, rcx */
+        qx_store64(QX_R14, -24, QX_RAX);
+        qx_sub_ri32(QX_R14, 16);
+    } else if (op == QOP_SUB) {
+        qx_u8(0x48); qx_u8(0x29); qx_u8(0xC8); /* sub rax, rcx */
+        qx_store64(QX_R14, -24, QX_RAX);
+        qx_sub_ri32(QX_R14, 16);
+    } else if (op == QOP_MUL) {
+        qx_u8(0x48); qx_u8(0x0F); qx_u8(0xAF); qx_u8(0xC1); /* imul rax, rcx */
+        qx_store64(QX_R14, -24, QX_RAX);
+        qx_sub_ri32(QX_R14, 16);
+    } else if (op == QOP_DIV || op == QOP_MOD) {
+        /* If b == 0 or b == -1, take slow path for safety */
+        qx_u8(0x48); qx_u8(0x85); qx_u8(0xC9); /* test rcx, rcx */
+        qx_u8(0x0F); qx_u8(0x84); j_slow2 = qx_len; qx_u32(0); /* je slow */
+        qx_u8(0x48); qx_u8(0x83); qx_u8(0xF9); qx_u8(0xFF); /* cmp rcx, -1 */
+        qx_u8(0x0F); qx_u8(0x84); int j_slow3 = qx_len; qx_u32(0);
+        qx_u8(0x48); qx_u8(0x99); /* cqo */
+        qx_u8(0x48); qx_u8(0xF7); qx_u8(0xF9); /* idiv rcx */
+        qx_store64(QX_R14, -24, op == QOP_DIV ? QX_RAX : QX_RDX);
+        qx_sub_ri32(QX_R14, 16);
+        qx_u8(0xE9); int j_done_dm = qx_len; qx_u32(0);
+        qx_patch32(j_slow3, qx_len);
+        /* fall through to slow path */
+        qx_patch32(j_slow, qx_len);
+        qx_patch32(j_slow2, qx_len);
+        qx_sync_sp();
+        qx_mov_rr(QX_ARG1, QX_RBX);
+        qx_mov_ri32(QX_ARG2, op);
+        qx_call_abs((void *)q_x64_bin_op);
+        qx_reload_sp();
+        qx_check_err();
+        qx_patch32(j_done_dm, qx_len);
+        return;
+    } else {
+        /* Comparisons: EQ, NEQ, LT, GT, LE, GE */
+        qx_u8(0x48); qx_u8(0x39); qx_u8(0xC8); /* cmp rax, rcx */
+        uint8_t setcc = 0x94;
+        if (op == QOP_EQ) setcc = 0x94;      /* sete */
+        else if (op == QOP_NEQ) setcc = 0x95; /* setne */
+        else if (op == QOP_LT) setcc = 0x9C;  /* setl */
+        else if (op == QOP_GT) setcc = 0x9F;  /* setg */
+        else if (op == QOP_LE) setcc = 0x9E;  /* setle */
+        else if (op == QOP_GE) setcc = 0x9D;  /* setge */
+        qx_u8(0x0F); qx_u8(setcc); qx_u8(0xC0); /* setcc al */
+        qx_u8(0x48); qx_u8(0x0F); qx_u8(0xB6); qx_u8(0xC0); /* movzx rax, al */
+        qx_mov_ri64(QX_RCX, QVAL_BOOL);
+        qx_store64(QX_R14, -32, QX_RCX);
+        qx_store64(QX_R14, -24, QX_RAX);
+        qx_sub_ri32(QX_R14, 16);
+    }
+
+    qx_u8(0xE9); /* jmp done */
+    int j_done = qx_len; qx_u32(0);
+
+    qx_patch32(j_slow, qx_len);
+    qx_sync_sp();
+    qx_mov_rr(QX_ARG1, QX_RBX);
+    qx_mov_ri32(QX_ARG2, op);
+    qx_call_abs((void *)q_x64_bin_op);
+    qx_reload_sp();
+    qx_check_err();
+
+    qx_patch32(j_done, qx_len);
+}
+
+static void qx_emit_exec_bc(int pc) {
+    qx_sync_sp();
+    qx_mov_rr(QX_ARG1, QX_RBX);
+    qx_mov_rr(QX_ARG2, QX_R12);
+    qx_mov_ri32(QX_ARG3, pc);
+    qx_call_abs((void *)q_x64_exec_bc);
+    qx_reload_sp();
+    qx_check_err();
+}
+
+static int q_jit_compile_proto(QVM *vm, QObjProto *p) {
+    (void)vm;
+    if (p->code_len <= 0 || p->code_len > 32768) { p->jit_failed = 1; return 0; }
+    qx_len = 0;
+    qx_pcount = 0;
+    qx_acount = 0;
+    qx_bc2j = (int *)calloc((size_t)(p->code_len + 2), sizeof(int));
+    if (!qx_bc2j) { p->jit_failed = 1; return 0; }
+
+    /* Prologue: preserve rbp, rbx, r12..r15; align stack + 32B Win64 shadow + 32B locals */
+    qx_push(QX_RBP);
+    qx_mov_rr(QX_RBP, QX_RSP);
+    qx_push(QX_RBX);
+    qx_push(QX_R12);
+    qx_push(QX_R13);
+    qx_push(QX_R14);
+    qx_push(QX_R15);
+    qx_sub_ri32(QX_RSP, 72);
+
+    /* Move arguments into persistent registers */
+    qx_mov_rr(QX_RBX, QX_ARG1); /* vm */
+    qx_mov_rr(QX_R12, QX_ARG2); /* cl */
+    qx_mov_rr(QX_R13, QX_ARG3); /* locals */
+    qx_store64(QX_RBP, -56, QX_ARG4); /* frame_id */
+#ifdef _WIN32
+    qx_load64(QX_RAX, QX_RBP, 48);    /* 5th arg out_res */
+    qx_store64(QX_RBP, -48, QX_RAX);
+#else
+    qx_store64(QX_RBP, -48, QX_R8);   /* 5th arg out_res */
+#endif
+    qx_reload_sp();
+    qx_mov_ri64(QX_R15, (uint64_t)(uintptr_t)p->consts);
+
+    int32_t *code = p->code;
+    for (int i = 0; i < p->code_len; ) {
+        if (qx_len > QX64_MAX_BUF - 512 || qx_pcount > QX64_MAX_PATCH - 32) {
+            free(qx_bc2j); p->jit_failed = 1; return 0;
+        }
+        qx_bc2j[i] = qx_len;
+        int pc = i;
+        int op = code[i++];
+        switch (op) {
+            case QOP_CONST: {
+                int32_t idx = code[i++];
+                qx_load64(QX_RAX, QX_R15, idx * 16);
+                qx_load64(QX_RCX, QX_R15, idx * 16 + 8);
+                qx_emit_push_pair(QX_RAX, QX_RCX);
+                break;
+            }
+            case QOP_NIL:
+                qx_mov_ri64(QX_RAX, QVAL_NIL);
+                qx_mov_ri32(QX_RCX, 0);
+                qx_emit_push_pair(QX_RAX, QX_RCX);
+                break;
+            case QOP_TRUE:
+                qx_mov_ri64(QX_RAX, QVAL_BOOL);
+                qx_mov_ri32(QX_RCX, 1);
+                qx_emit_push_pair(QX_RAX, QX_RCX);
+                break;
+            case QOP_FALSE:
+                qx_mov_ri64(QX_RAX, QVAL_BOOL);
+                qx_mov_ri32(QX_RCX, 0);
+                qx_emit_push_pair(QX_RAX, QX_RCX);
+                break;
+            case QOP_LOAD: {
+                int32_t slot = code[i++];
+                qx_load64(QX_RAX, QX_R13, slot * 16);
+                qx_load64(QX_RCX, QX_R13, slot * 16 + 8);
+                qx_emit_push_pair(QX_RAX, QX_RCX);
+                break;
+            }
+            case QOP_STORE: {
+                int32_t slot = code[i++];
+                qx_sub_ri32(QX_R14, 16);
+                qx_load64(QX_RAX, QX_R14, 0);
+                qx_load64(QX_RCX, QX_R14, 8);
+                qx_store64(QX_R13, slot * 16, QX_RAX);
+                qx_store64(QX_R13, slot * 16 + 8, QX_RCX);
+                break;
+            }
+            case QOP_STORE_KEEP: {
+                int32_t slot = code[i++];
+                qx_load64(QX_RAX, QX_R14, -16);
+                qx_load64(QX_RCX, QX_R14, -8);
+                qx_store64(QX_R13, slot * 16, QX_RAX);
+                qx_store64(QX_R13, slot * 16 + 8, QX_RCX);
+                break;
+            }
+            case QOP_ADD: case QOP_SUB: case QOP_MUL: case QOP_DIV: case QOP_MOD:
+            case QOP_EQ: case QOP_NEQ: case QOP_LT: case QOP_GT: case QOP_LE: case QOP_GE:
+                qx_emit_bin_fast(op);
+                break;
+            case QOP_MES:
+                qx_sync_sp();
+                qx_mov_rr(QX_ARG1, QX_RBX);
+                qx_mov_ri32(QX_ARG2, QOP_MES);
+                qx_call_abs((void *)q_x64_bin_op);
+                qx_reload_sp();
+                qx_check_err();
+                break;
+            case QOP_NEG:
+                qx_sync_sp();
+                qx_mov_rr(QX_ARG1, QX_RBX);
+                qx_call_abs((void *)q_x64_neg_op);
+                qx_reload_sp();
+                qx_check_err();
+                break;
+            case QOP_NOT:
+                qx_sync_sp();
+                qx_mov_rr(QX_ARG1, QX_RBX);
+                qx_call_abs((void *)q_x64_not_op);
+                qx_reload_sp();
+                break;
+            case QOP_JMP:
+                qx_u8(0xE9);
+                qx_patches[qx_pcount++] = (QX64Patch){ qx_len, code[i++] };
+                qx_u32(0);
+                break;
+            case QOP_JZ:
+            case QOP_JNZ: {
+                int tgt = code[i++];
+                qx_sync_sp();
+                qx_mov_rr(QX_ARG1, QX_RBX);
+                qx_call_abs((void *)q_x64_truthy_pop);
+                qx_reload_sp();
+                qx_u8(0x85); qx_u8(0xC0); /* test eax, eax */
+                qx_u8(0x0F); qx_u8(op == QOP_JZ ? 0x84 : 0x85);
+                qx_patches[qx_pcount++] = (QX64Patch){ qx_len, tgt };
+                qx_u32(0);
+                break;
+            }
+            case QOP_JZ_KEEP:
+            case QOP_JNZ_KEEP: {
+                int tgt = code[i++];
+                qx_sync_sp();
+                qx_mov_rr(QX_ARG1, QX_RBX);
+                qx_call_abs((void *)q_x64_truthy_peek);
+                qx_u8(0x85); qx_u8(0xC0);
+                qx_u8(0x0F); qx_u8(op == QOP_JZ_KEEP ? 0x84 : 0x85);
+                qx_patches[qx_pcount++] = (QX64Patch){ qx_len, tgt };
+                qx_u32(0);
+                break;
+            }
+            case QOP_DUP:
+                qx_load64(QX_RAX, QX_R14, -16);
+                qx_load64(QX_RCX, QX_R14, -8);
+                qx_emit_push_pair(QX_RAX, QX_RCX);
+                break;
+            case QOP_POP:
+                qx_sub_ri32(QX_R14, 16);
+                break;
+            case QOP_RET:
+                qx_sub_ri32(QX_R14, 16);
+                qx_load64(QX_RAX, QX_R14, 0);
+                qx_load64(QX_RCX, QX_R14, 8);
+                qx_load64(QX_RDX, QX_RBP, -48);
+                qx_store64(QX_RDX, 0, QX_RAX);
+                qx_store64(QX_RDX, 8, QX_RCX);
+                qx_u8(0xE9);
+                qx_patches[qx_pcount++] = (QX64Patch){ qx_len, -1 };
+                qx_u32(0);
+                break;
+            case QOP_HALT:
+                qx_mov_ri64(QX_RAX, QVAL_NIL);
+                qx_mov_ri32(QX_RCX, 0);
+                qx_load64(QX_RDX, QX_RBP, -48);
+                qx_store64(QX_RDX, 0, QX_RAX);
+                qx_store64(QX_RDX, 8, QX_RCX);
+                qx_u8(0xE9);
+                qx_patches[qx_pcount++] = (QX64Patch){ qx_len, -1 };
+                qx_u32(0);
+                break;
+            case QOP_SAFEPOINT: {
+                qx_load64(QX_RAX, QX_RBX, (int32_t)offsetof(QVM, gc_bytes));
+                qx_load64(QX_RCX, QX_RBX, (int32_t)offsetof(QVM, gc_next));
+                qx_u8(0x48); qx_u8(0x39); qx_u8(0xC8); /* cmp rax, rcx */
+                qx_u8(0x0F); qx_u8(0x82); /* jb skip */
+                int j_skip = qx_len; qx_u32(0);
+                qx_sync_sp();
+                qx_mov_rr(QX_ARG1, QX_RBX);
+                qx_load64(QX_RAX, QX_RBX, (int32_t)(offsetof(QVM, rt) + offsetof(QJitRT, safepoint)));
+                qx_u8(0xFF); qx_u8(0xD0);
+                qx_patch32(j_skip, qx_len);
+                break;
+            }
+            case QOP_TRY: {
+                int catch_bc = code[i++];
+                qx_sync_sp();
+                qx_mov_rr(QX_ARG1, QX_RBX);
+                qx_load64(QX_ARG2, QX_RBP, -56);
+                qx_rex(1, 0, 0, QX_ARG3);
+                qx_u8((uint8_t)(0xB8 + (QX_ARG3 & 7)));
+                qx_afixes[qx_acount++] = (QX64AddrFix){ qx_len, catch_bc };
+                qx_u64(0);
+                qx_load64(QX_RAX, QX_RBX, (int32_t)(offsetof(QVM, rt) + offsetof(QJitRT, push_try)));
+                qx_u8(0xFF); qx_u8(0xD0);
+                break;
+            }
+            case QOP_ENDTRY:
+                qx_mov_rr(QX_ARG1, QX_RBX);
+                qx_load64(QX_RAX, QX_RBX, (int32_t)(offsetof(QVM, rt) + offsetof(QJitRT, pop_try)));
+                qx_u8(0xFF); qx_u8(0xD0);
+                break;
+            case QOP_ITER_NEXT: {
+                int32_t end_bc = code[i + 3];
+                i += 4;
+                qx_emit_exec_bc(pc);
+                qx_sub_ri32(QX_R14, 16);
+                qx_load64(QX_RAX, QX_R14, 8);
+                qx_u8(0x48); qx_u8(0x85); qx_u8(0xC0); /* test rax, rax */
+                qx_u8(0x0F); qx_u8(0x84); /* je end_bc */
+                qx_patches[qx_pcount++] = (QX64Patch){ qx_len, end_bc };
+                qx_u32(0);
+                break;
+            }
+            case QOP_CHECK_DEFAULT: {
+                int32_t jmp_bc = code[i + 1];
+                i += 2;
+                qx_emit_exec_bc(pc);
+                qx_sub_ri32(QX_R14, 16);
+                qx_load64(QX_RAX, QX_R14, 8);
+                qx_u8(0x48); qx_u8(0x85); qx_u8(0xC0);
+                qx_u8(0x0F); qx_u8(0x85); /* jne jmp_bc */
+                qx_patches[qx_pcount++] = (QX64Patch){ qx_len, jmp_bc };
+                qx_u32(0);
+                break;
+            }
+            case QOP_THROW:
+            case QOP_COMPOSE: case QOP_INDEX_GET: case QOP_INDEX_SET:
+            case QOP_SET_FORM_METHOD: case QOP_MATCH_RANGE:
+                qx_emit_exec_bc(pc);
+                break;
+            case QOP_CALL:
+            case QOP_GET_GLOBAL: case QOP_SET_GLOBAL: case QOP_DEF_GLOBAL: case QOP_DEF_GLOBAL_CONST:
+            case QOP_GET_UPVAL: case QOP_SET_UPVAL: case QOP_GET_STATE: case QOP_SET_STATE:
+            case QOP_CLOSE_UPVAL: case QOP_BUILD_ARR: case QOP_BUILD_TUPLE: case QOP_BUILD_MAP:
+            case QOP_BUILD_RANGE: case QOP_FIELD_GET: case QOP_FIELD_SET: case QOP_GET_METHOD:
+            case QOP_DEF_FORM: case QOP_ITER_INIT: case QOP_EMIT: case QOP_RECV:
+            case QOP_MATCH_CHECK_TUPLE:
+                i += 1;
+                qx_emit_exec_bc(pc);
+                break;
+            case QOP_CALL_METHOD: case QOP_CLOSURE:
+                i += 2;
+                qx_emit_exec_bc(pc);
+                break;
+            default:
+                free(qx_bc2j); p->jit_failed = 1; return 0;
+        }
+    }
+    qx_bc2j[p->code_len] = qx_len;
+
+    /* Default fallthrough: return nil */
+    qx_mov_ri64(QX_RAX, QVAL_NIL);
+    qx_mov_ri32(QX_RCX, 0);
+    qx_load64(QX_RDX, QX_RBP, -48);
+    qx_store64(QX_RDX, 0, QX_RAX);
+    qx_store64(QX_RDX, 8, QX_RCX);
+    qx_u8(0xE9);
+    int j_fall_ep = qx_len; qx_u32(0);
+
+    /* Throw / unwind stub */
+    int throw_jpos = qx_len;
+    qx_mov_rr(QX_ARG1, QX_RBX);
+    qx_load64(QX_ARG2, QX_RBP, -56);
+    qx_lea(QX_ARG3, QX_RBP, -64); /* &unwind_catch */
+    qx_lea(QX_ARG4, QX_RBP, -72); /* &unwind_sp */
+    qx_load64(QX_RAX, QX_RBX, (int32_t)(offsetof(QVM, rt) + offsetof(QJitRT, jit_unwind)));
+    qx_u8(0xFF); qx_u8(0xD0);
+    qx_u8(0x85); qx_u8(0xC0); /* test eax, eax */
+    qx_u8(0x0F); qx_u8(0x84); /* je uncaught */
+    int j_uncaught = qx_len; qx_u32(0);
+    qx_load64(QX_R14, QX_RBP, -72); /* restored sp */
+    qx_load64(QX_RAX, QX_RBX, (int32_t)offsetof(QVM, err_val));
+    qx_load64(QX_RCX, QX_RBX, (int32_t)offsetof(QVM, err_val) + 8);
+    qx_emit_push_pair(QX_RAX, QX_RCX);
+    qx_load64(QX_RAX, QX_RBP, -64); /* catch_jit */
+    qx_u8(0xFF); qx_u8(0xE0); /* jmp rax */
+
+    /* Uncaught error -> return nil cleanly */
+    qx_patch32(j_uncaught, qx_len);
+    qx_mov_ri64(QX_RAX, QVAL_NIL);
+    qx_mov_ri32(QX_RCX, 0);
+    qx_load64(QX_RDX, QX_RBP, -48);
+    qx_store64(QX_RDX, 0, QX_RAX);
+    qx_store64(QX_RDX, 8, QX_RCX);
+
+    /* Epilogue */
+    int epilogue_jpos = qx_len;
+    qx_patch32(j_fall_ep, epilogue_jpos);
+    qx_sync_sp();
+    qx_add_ri32(QX_RSP, 72);
+    qx_pop(QX_R15);
+    qx_pop(QX_R14);
+    qx_pop(QX_R13);
+    qx_pop(QX_R12);
+    qx_pop(QX_RBX);
+    qx_pop(QX_RBP);
+    qx_u8(0xC3); /* ret */
+
+    /* Patch relative branches */
+    for (int k = 0; k < qx_pcount; k++) {
+        QX64Patch pt = qx_patches[k];
+        int tgt = (pt.target_bc == -1) ? epilogue_jpos :
+                  (pt.target_bc == -2) ? throw_jpos : qx_bc2j[pt.target_bc];
+        qx_patch32(pt.jpos, tgt);
+    }
+
+    size_t sz = (size_t)qx_len;
+#ifdef _WIN32
+    void *mem = VirtualAlloc(NULL, sz, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    if (!mem) { free(qx_bc2j); p->jit_failed = 1; return 0; }
+#else
+    void *mem = mmap(NULL, sz, PROT_READ | PROT_WRITE | PROT_EXEC,
+                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (mem == MAP_FAILED) { free(qx_bc2j); p->jit_failed = 1; return 0; }
+#endif
+    memcpy(mem, qx_buf, sz);
+
+    /* Patch absolute catch handler addresses */
+    for (int k = 0; k < qx_acount; k++) {
+        uint64_t addr = (uint64_t)((uintptr_t)mem + (uintptr_t)qx_bc2j[qx_afixes[k].target_bc]);
+        memcpy((uint8_t *)mem + qx_afixes[k].imm_jpos, &addr, 8);
+    }
+
+    p->jit_code = mem;
+    p->jit_size = sz;
+    free(qx_bc2j);
+    return 1;
+}
+
+#ifndef _WIN32
+static pthread_mutex_t q_jit_mtx = PTHREAD_MUTEX_INITIALIZER;
+#endif
+
+static int q_jit_exec_closure(QVM *vm, QObjClosure *cl, QVal *locals, QVal *out_res) {
+    QObjProto *p = cl->proto;
+    if (!p->jit_code) {
+#ifndef _WIN32
+        pthread_mutex_lock(&q_jit_mtx);
+#endif
+        if (!p->jit_code && !p->jit_failed) {
+            q_jit_compile_proto(vm, p);
+        }
+#ifndef _WIN32
+        pthread_mutex_unlock(&q_jit_mtx);
+#endif
+        if (!p->jit_code) return 0;
+    }
+    typedef void (*QJitX64Entry)(QVM *, QObjClosure *, QVal *, int64_t, QVal *);
+    int fid = vm->frame_count - 1;
+    *out_res = Q_NIL;
+    ((QJitX64Entry)p->jit_code)(vm, cl, locals, (int64_t)fid, out_res);
+    return 1;
+}
+
+static void q_jit_free_proto(QObjProto *p) {
+    if (p->jit_code) {
+#ifdef _WIN32
+        VirtualFree(p->jit_code, 0, MEM_RELEASE);
+#else
+        munmap(p->jit_code, p->jit_size);
+#endif
+        p->jit_code = NULL;
+        p->jit_size = 0;
+    }
+}
+
 #else
 static int q_jit_exec_closure(QVM *vm, QObjClosure *cl, QVal *locals, QVal *out_res) {
     (void)vm; (void)cl; (void)locals; (void)out_res;

@@ -851,6 +851,22 @@ static char *qparse_resolve_link(QVM *vm, const char *cur_dir, const char *raw, 
     content = q_read_text_disk_or_vfs(vm, raw, out_len);
     if (content) { snprintf(resolved_out, cap, "%s", raw); return content; }
 
+    /* 2b. Package modules in qotro_modules/ */
+    {
+        static const char *fmts[] = {
+            "qotro_modules/%s",
+            "qotro_modules/%s.qo",
+            "qotro_modules/%s/init.qo",
+            "qotro_modules/%s/main.qo",
+            NULL
+        };
+        for (int k = 0; fmts[k]; k++) {
+            snprintf(cand, sizeof(cand), fmts[k], raw);
+            content = q_read_text_disk_or_vfs(vm, cand, out_len);
+            if (content) { snprintf(resolved_out, cap, "%s", cand); return content; }
+        }
+    }
+
     /* 3. Relative to qotro executable dir & ../share/qotro */
     char self_p[1024];
     if (q_get_self_path(NULL, self_p, sizeof(self_p))) {

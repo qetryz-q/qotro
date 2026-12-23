@@ -1,6 +1,6 @@
 # Q'otro
 
-> Q'otro (v1.1.0) is an independent, alien-geometric standalone programming language written in 100% pure C with zero external libraries and zero Python dependencies.
+> Q'otro (v1.2.0) is an independent, alien-geometric standalone programming language written in 100% pure C with zero external libraries and zero Python dependencies.
 
 ## Key Characteristics
 
@@ -8,10 +8,10 @@
 - **Function Attributes**: `<memo>`, `<pure>`, `<trace>`, `<once>`, `<retry: N>`, and `<state: x = 0>` / `<state(a = 0, b = "ok")>`.
 - **Attributed Signal I/O**: `~>> <tag, color, end, sep, to, time, repeat, json, pad> expr` for output and `<<~ <prompt, as, default>` for input.
 - **Compact Glyphs**: `:=` / `::=` bindings, `?` / `?!` / `!` branching, `??` pattern matching with guards and tuple destructuring, `@` orbits/loops, `|>` / `<|` / `>>` pipelines and composition, `~>` mesorithm midpoint.
-- **Runtime Engine**: 64-bit tagged `QVal`, Mark-and-Sweep GC, Computed Goto bytecode VM, native ARM64 JIT compiler with native `guard`/`trap`/`fault` unwinding, and single-executable QVFS bundling (`qotro build`).
-- **Concurrency**: True isolated OS threads with FIFO channels (`go`, `await`, `chan`, `send`, `recv`, `try_recv`, `close_chan`).
-- **Tooling**: Compile-time static type checker (`qotro check`), built-in JSON-RPC 2.0 Language Server (`qotro lsp`), interactive REPL, and pure-Q'otro web IDE (`qotro-studio`).
-- **Standard Library (`std/`)**: `std/math.qo`, `std/collections.qo`, `std/crypto.qo`, `std/test.qo`, plus built-in JSON, pure-C HTTP client/server (and native WinHTTP HTTPS on Windows), persistent KV DB, bitwise operations, and 2D graphics.
+- **Runtime Engine**: 64-bit tagged `QVal`, Mark-and-Sweep GC, Computed Goto bytecode VM, native ARM64 & x86-64 JIT compilers (VM default + auto-JIT on hot code) with native `guard`/`trap`/`fault` unwinding, and single-executable QVFS bundling (`qotro build`).
+- **Concurrency**: True isolated OS threads with FIFO channels & `select` (`go`, `await`, `chan`, `send`, `recv`, `try_recv`, `select`, `close_chan`), mutable `Bytes` buffers, and C FFI (`dlopen`/`LoadLibrary`).
+- **Tooling**: Compile-time static type checker (`qotro check`), profiler (`qotro profile`), package manager (`qotro pkg` + `qotro.toml`), built-in JSON-RPC 2.0 Language Server (`qotro lsp`), interactive REPL, and pure-Q'otro web IDE (`qotro-studio`).
+- **Standard Library (`std/`)**: `std/math.qo`, `std/collections.qo`, `std/crypto.qo`, `std/test.qo`, `std/regex.qo`, `std/time.qo`, `std/ui.qo`, plus built-in JSON, raw TCP/UDP sockets, RFC 6455 WebSockets, dynamic TLS, HTTP/WinHTTP, subprocess pipes, NFA regex, Deflate/Gzip/ZIP, zero-deps Audio/SFX synthesis, PNG/BMP codecs, Immediate-Mode GUI, clipboard & file dialogs, persistent KV DB, and 2D graphics.
 
 ## Example
 

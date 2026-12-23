@@ -6,13 +6,13 @@
   <img src="./assets/logo.png" width="130" alt="Q'otro Logo">
 </picture>
 
-# Q'otro v1.1 — Complete Programming Guide
+# Q'otro v1.2 — Complete Programming Guide
 
 <p>
   <a href="./README.md"><img src="https://img.shields.io/badge/←_README-Home-3f3f46?style=for-the-badge&labelColor=18181b" alt="README"></a>
   <a href="./GUIDE_EN.md"><img src="https://img.shields.io/badge/EN_English-Active-f4f4f5?style=for-the-badge&labelColor=18181b" alt="English"></a>
   <a href="./GUIDE_RU.md"><img src="https://img.shields.io/badge/RU_Русский-Switch-3f3f46?style=for-the-badge&labelColor=18181b" alt="Русский"></a>
-  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.1.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.1.0"></a>
+  <a href="https://github.com/qetryz-q/qotro/releases/tag/latest"><img src="https://img.shields.io/badge/Release-v1.2.0-f4f4f5?style=for-the-badge&labelColor=18181b&logo=github&logoColor=white" alt="Release v1.2.0"></a>
   <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/WEB_Interactive_UI-Live_Web_Guide-f4f4f5?style=for-the-badge&labelColor=18181b" alt="Interactive Web Guide"></a>
 </p>
 
@@ -578,7 +578,7 @@ guard {
 
 ## 12. True Multithreading & Channels
 
-Q'otro v1.1 spawns **real OS threads** running isolated VMs/ARM64 JITs that communicate safely over lock-free/mutex-guarded FIFO channels.
+Q'otro v1.2 spawns **real OS threads** running isolated VMs/ARM64 JITs that communicate safely over lock-free/mutex-guarded FIFO channels.
 
 | Builtin | Description |
 | :--- | :--- |
@@ -636,13 +636,16 @@ link "std/test.qo"
 | `std/collections.qo` | `reverse`, `unique`, `flatten`, `chunk`, `take`, `drop`, `count_by`, `group_by`, `range_step`, `merge_maps`, `entries`, `from_entries` |
 | `std/crypto.qo` | `fnv1a`, `djb2`, `hex_encode`, `hex_decode`, `base64_encode`, `base64_decode`, `xor_cipher` |
 | `std/test.qo` | `assert_eq`, `assert_true`, `assert_fault`, `test_summary` |
+| `std/regex.qo` | `regex_compile`, `Regex::test`, `Regex::find`, `Regex::find_all`, `regex_replace`, `regex_split`, `regex_full_match` |
+| `std/time.qo` | `now_unix`, `now_ms`, `now_ns`, `format_iso_utc`, `is_leap_year`, `days_in_month`, `format_duration`, `stopwatch_start` |
+| `std/ui.qo` | `ui_ctx`, `ui_begin`, `ui_end`, `ui_panel`, `ui_label`, `ui_button`, `ui_checkbox`, `ui_slider`, `ui_progress`, `ui_textbox` |
 
 ```qotro
 link "std/crypto.qo"
 link "std/test.qo"
 
-encoded := base64_encode("Q'otro v1.1")
-assert_eq("b64 roundtrip", base64_decode(encoded), "Q'otro v1.1")
+encoded := base64_encode("Q'otro v1.2")
+assert_eq("b64 roundtrip", base64_decode(encoded), "Q'otro v1.2")
 assert_true("fnv1a non-zero", fnv1a("hello") != 0)
 assert_fault("trap check", q'() { fault "boom" })
 test_summary()
@@ -661,7 +664,11 @@ test_summary()
 | **Math (64-bit pure C)** | `abs`, `min`, `max`, `clamp`, `sqrt`, `sin`, `cos`, `tan`, `atan2`, `pow`, `exp`, `log`, `floor`, `ceil`, `round`, `mes`, `ames`, `rand` |
 | **Bitwise & Bytes** | `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `bit_shl`, `bit_shr`, `ord`, `chr`, `str_bytes`, `bytes_str` |
 | **2D Graphics** | `rgb`, `win_open`, `win_poll`, `win_clear`, `win_color`, `win_pixel`, `win_rect`, `win_circle`, `win_line`, `win_text`, `win_present`, `win_save`, `key_down`, `mouse_x`, `mouse_y`, `mouse_down`, `app_window` |
-| **System & GC** | `exec`, `args`, `env`, `time_ms`, `sleep`, `gc_collect`, `gc_stats` |
+| **Bytes & C FFI** | `bytes`, `bytes_len`, `bytes_push`, `bytes_slice`, `bytes_get/set_u16/u32/i64/f32_le/be`, `bytes_to_hex`, `bytes_ptr`, `ffi_open`, `ffi_sym`, `ffi_bind`, `ffi_call`, `ffi_close` |
+| **TCP/UDP, WebSocket & TLS** | `tcp_listen`, `tcp_accept`, `tcp_connect`, `tcp_send`, `tcp_recv`, `udp_bind`, `udp_send_to`, `udp_recv_from`, `ws_listen`, `ws_accept`, `ws_connect`, `ws_send`, `ws_recv`, `tls_available`, `tls_connect` |
+| **Subprocesses, Regex, Time & ZIP** | `proc_spawn`, `proc_write`, `proc_read_stdout`, `proc_read_stderr`, `proc_wait`, `proc_run`, `regex_match`, `regex_find`, `regex_replace`, `time_unix`, `time_utc`, `crc32`, `deflate_*`, `gzip_*`, `zip_*` |
+| **Audio, PNG/BMP, Input & Desktop** | `sfx_tone`, `sfx_play`, `audio_encode_wav`, `audio_write_wav`, `img_new`, `img_load_png`, `img_save_png`, `img_load_bmp`, `win_blit`, `win_clip`, `win_measure_text`, `frame_begin`, `delta_time`, `fps`, `key_pressed`, `key_char`, `mouse_wheel`, `clipboard_get/set`, `dialog_open_file/save_file` |
+| **System & GC** | `exec`, `args`, `env`, `time_ms`, `sleep`, `select`, `chan_len`, `chan_closed`, `gc_collect`, `gc_stats` |
 
 ### Quick JSON + File + KV Example
 
@@ -692,11 +699,32 @@ qotro check app.qo
 
 Q'otro ships a native JSON-RPC 2.0 LSP server with zero external dependencies. Point VS Code, Neovim, Helix, or Zed at `qotro lsp` for live diagnostics and language features. The VS Code syntax extension lives in [`editors/vscode/`](./editors/vscode/).
 
-### VM vs ARM64 JIT
+### VM, Auto-JIT & Native ARM64 / x86-64 JIT
 
 ```sh
-qotro --jit bench.qo   # native ARM64 JIT machine code (aarch64)
+qotro bench.qo         # VM by default + automatic JIT promotion on hot functions
+qotro --jit bench.qo   # force eager native ARM64 / x86-64 JIT machine code
 qotro --vm bench.qo    # Computed Goto bytecode VM (portable everywhere)
+```
+
+### Built-in Profiler (`qotro profile`)
+
+Profile function call counts, self/total time, and JIT tier promotion:
+
+```sh
+qotro profile app.qo
+```
+
+### Package Manager (`qotro pkg`)
+
+Manage dependencies via `qotro.toml` and `qotro_modules/` (supports GitHub `user/repo[@ref]` and `path:./local`):
+
+```sh
+qotro pkg init my-app
+qotro pkg add qetryz-q/some-pkg
+qotro pkg install
+qotro pkg list
+qotro pkg remove some-pkg
 ```
 
 ### Standalone Single-Binary Bundler (QVFS)
@@ -806,7 +834,7 @@ srv := http_listen(8080)
                 | "/" => {
                     http_send(req, "application/json", json_stringify({
                         service: "Q'otro API",
-                        version: "1.1.0",
+                        version: "1.2.0",
                         status: "ok"
                     }))
                 }
@@ -841,6 +869,6 @@ srv := http_listen(8080)
   <a href="https://qetryz-q.github.io/qotro/"><img src="https://img.shields.io/badge/WEB_Interactive_UI-Live_Web_Guide-f4f4f5?style=for-the-badge&labelColor=18181b" alt="Interactive Guide"></a>
 </p>
 
-<sub><b>Q'otro v1.1.0</b> · Complete English Guide</sub>
+<sub><b>Q'otro v1.2.0</b> · Complete English Guide</sub>
 
 </div>
