@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Q'otro Studio — Playground &amp; Reference</title>
 <link rel="icon" type="image/png" href="/assets/logo-icon-dark.png">
 <style>
@@ -11,27 +11,30 @@
   --text:#f4f4f5;--muted:#a1a1aa;--primary:#ffffff;--on-primary:#111113;--tonal:#27272a;--on-tonal:#f4f4f5;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,sans-serif;height:100vh;display:flex;flex-direction:column}
-header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--border)}
-.brand{font-weight:800;font-size:16px;letter-spacing:.3px;display:flex;align-items:center;gap:8px;margin-right:auto}
-.badge{font-size:11px;font-weight:700;padding:3px 10px;border-radius:9999px;background:var(--tonal);color:var(--on-tonal);border:1px solid var(--border)}
-button,select,input{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--border);border-radius:9999px;padding:6px 13px}
+html,body{margin:0;padding:0;width:100%;max-width:100%;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,sans-serif}
+body{height:100vh;height:100dvh;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--border);flex-shrink:0;width:100%}
+.brand{font-weight:800;font-size:15px;letter-spacing:.3px;display:flex;align-items:center;gap:7px;margin-right:auto;min-width:0}
+.badge{font-size:11px;font-weight:700;padding:2px 9px;border-radius:9999px;background:var(--tonal);color:var(--on-tonal);border:1px solid var(--border);white-space:nowrap}
+.hdr-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+button,select,input{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--border);border-radius:9999px;padding:5px 12px;max-width:100%}
 button{cursor:pointer;font-weight:650;transition:.12s}
 button:hover,select:hover{border-color:var(--border-strong);background:var(--panel3)}
-.btn-run{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.btn-run{background:var(--primary);border-color:var(--primary);color:var(--on-primary);padding:5px 16px}
 .btn-run:hover{background:#e4e4e7;border-color:#e4e4e7;color:var(--on-primary)}
 .btn-cmp{background:var(--tonal);border-color:var(--border-strong);color:var(--on-tonal)}
 .btn-cmp:hover{background:var(--panel3)}
-.btn-guide{display:inline-flex;align-items:center;gap:5px;text-decoration:none;font:inherit;font-weight:650;color:var(--on-tonal);background:var(--tonal);border:1px solid var(--border);border-radius:9999px;padding:6px 13px;transition:.12s}
+.btn-guide{display:inline-flex;align-items:center;gap:5px;text-decoration:none;font:inherit;font-weight:650;color:var(--on-tonal);background:var(--tonal);border:1px solid var(--border);border-radius:9999px;padding:5px 12px;transition:.12s}
 .btn-guide:hover{border-color:var(--border-strong);background:var(--panel3)}
-.tabs-mobile{display:none;background:var(--panel);border-bottom:1px solid var(--border);padding:6px 10px;gap:8px}
+.tabs-mobile{display:none;background:var(--panel);border-bottom:1px solid var(--border);padding:6px 10px;gap:6px;flex-shrink:0;width:100%}
+.tabs-mobile button{flex:1;padding:6px 10px;font-size:13px}
 .tabs-mobile button.active{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
-main{flex:1;min-height:0;display:grid;grid-template-columns:1.25fr 0.95fr;gap:0}
-.left{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--border)}
-.hint-bar{padding:6px 12px;font-size:12px;color:var(--muted);background:#101012;border-bottom:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{flex:1;min-height:0;min-width:0;width:100%;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,0.95fr);gap:0;overflow:hidden}
+.left{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;border-right:1px solid var(--border)}
+.hint-bar{padding:6px 12px;font-size:12px;color:var(--muted);background:#101012;border-bottom:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0;min-width:0}
 .hint-bar b{color:var(--text)}
-.editor-wrap{position:relative;flex:1.25;min-height:220px;background:#0e0e10;overflow:hidden}
-.editor-layer{position:absolute;inset:0;margin:0;padding:14px;font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4;white-space:pre-wrap;word-wrap:break-word;overflow:auto;border:0}
+.editor-wrap{position:relative;flex:1.15;min-height:110px;min-width:0;background:#0e0e10;overflow:hidden;transition:flex .15s ease}
+.editor-layer{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:12px;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;tab-size:4;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overflow:auto;border:0;-webkit-overflow-scrolling:touch}
 #hl{pointer-events:none;color:var(--text)}
 #code{background:transparent;color:transparent;caret-color:#fff;resize:none;outline:none}
 .tok-kw{color:#ffffff;font-weight:800}
@@ -41,48 +44,63 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1.25fr 0.95fr;gap:0}
 .tok-num{color:#d4d4d8;font-weight:700}
 .tok-com{color:#71717a;font-style:italic}
 .tok-op{color:#d4d4d8;font-weight:800}
-.io-box{display:flex;flex-direction:column;flex:0.85;min-height:170px;background:var(--panel);border-top:1px solid var(--border)}
-.io-bar{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--border);font-size:12px;color:var(--muted)}
-.io-bar .pill{padding:2px 10px;border-radius:9999px;background:var(--tonal);color:var(--on-tonal);border:1px solid var(--border);font-weight:700}
+.io-box{display:flex;flex-direction:column;flex:0.85;min-height:120px;min-width:0;background:var(--panel);border-top:1px solid var(--border);overflow:hidden;transition:flex .15s ease}
+.left.out-expanded .editor-wrap{flex:0.35;min-height:80px}
+.left.out-expanded .io-box{flex:1.65}
+.io-bar{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--border);font-size:12px;color:var(--muted);flex-shrink:0;min-width:0;flex-wrap:wrap}
+.io-bar .pill{padding:2px 9px;border-radius:9999px;background:var(--tonal);color:var(--on-tonal);border:1px solid var(--border);font-weight:700;white-space:nowrap}
 .io-bar .fast{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
-.stdin-row{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--border);background:#101012}
-.stdin-row input{flex:1;padding:5px 12px;font:13px ui-monospace,monospace}
-#out{flex:1;margin:0;padding:12px;overflow:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap}
-.err{color:#f4f4f5;font-weight:700;text-decoration:underline;text-decoration-style:dashed;text-underline-offset:3px}
-.right{display:flex;flex-direction:column;min-height:0;background:var(--panel)}
-.doc-head{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
-.doc-head input{width:100%}
+.io-bar .btn-mini{margin-left:auto;font-size:11px;padding:3px 9px;border-radius:9999px}
+.stdin-row{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--border);background:#101012;flex-shrink:0;min-width:0}
+.stdin-row input{flex:1;min-width:0;padding:4px 10px;font:12.5px ui-monospace,monospace}
+#out{flex:1;min-height:0;min-width:0;margin:0;padding:10px 12px;overflow:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;-webkit-overflow-scrolling:touch}
+.err{color:#fca5a5;font-weight:600}
+.ansi-31{color:#f87171}.ansi-32{color:#4ade80}.ansi-33{color:#facc15}.ansi-34{color:#60a5fa}
+.ansi-35{color:#c084fc}.ansi-36{color:#22d3ee}.ansi-37{color:#f4f4f5}.ansi-1{font-weight:800}
+.right{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;background:var(--panel)}
+.doc-head{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px;flex-shrink:0;min-width:0}
+.doc-head input{width:100%;min-width:0}
 .cats{display:flex;flex-wrap:wrap;gap:6px}
-.cat{font-size:12px;padding:4px 11px;border-radius:9999px}
+.cat{font-size:12px;padding:4px 10px;border-radius:9999px}
 .cat.active{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
-.doc-list{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
-.card{background:var(--panel2);border:1px solid var(--border);border-radius:16px;padding:12px 14px}
-.card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
-.sig{font:13px ui-monospace,monospace;color:var(--text);font-weight:700}
-.tag{font-size:11px;color:var(--muted);background:var(--bg);border:1px solid var(--border);padding:2px 9px;border-radius:9999px}
-.desc{font-size:13px;color:var(--muted);margin:4px 0 8px}
-.mini{background:#0e0e10;border:1px solid var(--border);border-radius:12px;padding:9px 11px;font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;margin-bottom:8px;color:#e4e4e7}
+.doc-list{flex:1;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch}
+.card{background:var(--panel2);border:1px solid var(--border);border-radius:14px;padding:11px 12px;min-width:0}
+.card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:4px}
+.sig{font:12.5px ui-monospace,monospace;color:var(--text);font-weight:700;overflow-wrap:anywhere;word-break:break-word;min-width:0}
+.tag{font-size:11px;color:var(--muted);background:var(--bg);border:1px solid var(--border);padding:2px 8px;border-radius:9999px;flex-shrink:0}
+.desc{font-size:12.5px;color:var(--muted);margin:4px 0 8px}
+.mini{background:#0e0e10;border:1px solid var(--border);border-radius:10px;padding:8px 10px;font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin-bottom:8px;color:#e4e4e7}
 .card-btns{display:flex;gap:6px}
 .card-btns button{font-size:12px;padding:4px 12px}
 @media(max-width:900px){
+  header{padding:7px 10px;gap:6px}
+  .brand{font-size:14px}
+  .hdr-controls{width:100%;display:grid;grid-template-columns:auto 1fr auto auto;gap:6px}
+  .hdr-controls select{min-width:0;width:100%;padding:5px 8px;font-size:12.5px}
+  .btn-guide,.btn-run{padding:5px 11px;font-size:12.5px}
   .tabs-mobile{display:flex}
-  main{grid-template-columns:1fr}
-  .left,.right{display:none}
+  main{grid-template-columns:minmax(0,1fr)}
+  .left,.right{display:none;border-right:0}
   .left.show,.right.show{display:flex}
+  .hint-bar{font-size:11.5px;padding:5px 10px}
+  .editor-layer{font-size:13px;padding:10px}
+  #out{font-size:12.5px;padding:10px}
 }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/assets/logo-icon-dark.png" alt="Q'otro" style="width:26px;height:26px;object-fit:contain"> Q'otro Studio <span class="badge">v1.1 • ARM64 JIT</span></div>
-  <a href="/guide" target="_blank" class="btn-guide">Guide</a>
-  <select id="examples"><option value="">Examples...</option></select>
-  <select id="mode">
-    <option value="jit">ARM64 JIT</option>
-    <option value="vm">VM</option>
-    <option value="both">VM vs JIT</option>
-  </select>
-  <button class="btn-run" id="runBtn">Run</button>
+  <div class="brand"><img src="/assets/logo-icon-dark.png" alt="Q'otro" style="width:24px;height:24px;object-fit:contain"> Q'otro Studio <span class="badge">v1.3.0 • JIT</span></div>
+  <div class="hdr-controls">
+    <a href="/guide" target="_blank" class="btn-guide">Guide</a>
+    <select id="examples"><option value="">Examples...</option></select>
+    <select id="mode">
+      <option value="jit">JIT</option>
+      <option value="vm">VM</option>
+      <option value="both">VM vs JIT</option>
+    </select>
+    <button class="btn-run" id="runBtn">Run</button>
+  </div>
 </header>
 
 <div class="tabs-mobile">
@@ -92,10 +110,10 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:1.25fr 0.95fr;gap:0}
 
 <main>
   <section class="left show" id="paneEd">
-    <div class="hint-bar" id="hintBar">Tip: place cursor on any built-in (e.g. <b>json_get</b>, <b>http_get</b>, <b>split</b>) to view its signature.</div>
+    <div class="hint-bar" id="hintBar">Tip: tap any built-in (e.g. <b>json_get</b>, <b>t_matmul</b>, <b>img_qr</b>) to view its signature.</div>
     <div class="editor-wrap">
       <pre class="editor-layer" id="hl" aria-hidden="true"></pre>
-      <textarea class="editor-layer" id="code" spellcheck="false" autocomplete="off" autocapitalize="off">;; Welcome to Q'otro v1.1 Studio (Alien Portal Mode)
+      <textarea class="editor-layer" id="code" spellcheck="false" autocomplete="off" autocapitalize="off">;; Welcome to Q'otro v1.3.0 Studio
 q'(n: int) <memo> {
     | n <= 1 => ^ n
     | _      => ^ fib(n - 1) + fib(n - 2)
@@ -104,7 +122,7 @@ q'(n: int) <memo> {
 ~>> <tag: "FIB(30)", color: "cyan"> fib(30)
 
 msg := "Hello, Q'otro!" |> replace("Hello", "Hey")
-~>> <tag: "MSG"> msg
+~>> <tag: "MSG", color: "green"> msg
 
 nums := [1, 2, 3, 4]
 ~>> <tag: "DBL"> map(nums, q'(x) => x * 2)
@@ -115,10 +133,11 @@ nums := [1, 2, 3, 4]
         <span>Output</span>
         <span class="pill" id="statTime">Ready</span>
         <span class="pill fast" id="statSpeed" style="display:none"></span>
+        <button class="btn-mini" id="toggleOutBtn" title="Expand or collapse output">Expand</button>
       </div>
       <div class="stdin-row">
         <span style="font-size:12px;color:var(--muted)">in:</span>
-        <input id="stdin" placeholder="stdin for 'in' (e.g. 42 10)">
+        <input id="stdin" placeholder="stdin for '<<~' (e.g. 42 10)">
       </div>
       <pre id="out">Press Run or Ctrl+Enter.</pre>
     </div>
@@ -126,7 +145,7 @@ nums := [1, 2, 3, 4]
 
   <aside class="right" id="paneDoc">
     <div class="doc-head">
-      <input id="search" placeholder="Search functions &amp; syntax (json, http, loop, arr...)">
+      <input id="search" placeholder="Search functions &amp; syntax (tensor, qr, json, loop...)">
       <div class="cats" id="cats"></div>
     </div>
     <div class="doc-list" id="docList"></div>
@@ -135,24 +154,24 @@ nums := [1, 2, 3, 4]
 
 <script>
 const DOCS = [
-  {name:"q' Portal Function", cat:"Portals", sig:"q'(a: int, b: int = 10) <attrs> { | cond => ^ x } => name", desc:"Signature Q'otro function portal: parameters and attributes on the left, guard arms in the middle, name AT THE END. Supports closures, defaults, and mutual recursion.", ex:"q'(n: int) <memo> {\n    | n <= 1 => ^ n\n    | _      => ^ fib(n - 1) + fib(n - 2)\n} => fib\n~>> fib(35)"},
-  {name:"Function Attributes", cat:"Portals", sig:"<memo> <pure> <trace> <once> <retry: N> <state: x = 0>", desc:"Attach superpowers directly to any q' portal: memoization, purity enforcement, live call tracing, run-once caching, auto-retry on fault, and persistent organ memory.", ex:"q'(d: int = 1) <state(total = 0)> {\n    total += d\n    ^ total\n} => acc\n~>> (acc(10), acc(5), acc())"},
+  {name:"q' Portal Function", cat:"Portals", sig:"q'(a: int, b: int = 10) <attrs> { | cond => ^ x } => name", desc:"Signature Q'otro function portal: parameters and attributes on the left, guard arms in the middle, name at the end. Supports closures, defaults, and mutual recursion.", ex:"q'(n: int) <memo> {\n    | n <= 1 => ^ n\n    | _      => ^ fib(n - 1) + fib(n - 2)\n} => fib\n~>> fib(35)"},
+  {name:"Function Attributes", cat:"Portals", sig:"<memo> <pure> <trace> <once> <retry: N> <state(x = 0)>", desc:"Attach modifiers directly to any q' portal: memoization, purity enforcement, live call tracing, run-once caching, auto-retry on fault, and persistent state.", ex:"q'(d: int = 1) <state(total = 0)> {\n    total += d\n    ^ total\n} => acc\n~>> (acc(10), acc(5), acc())"},
   {name:"Form & Methods", cat:"Portals", sig:"form Vec2 { x: float = 0.0 }  |  q'(self: Vec2 :: dx) { ... } => Vec2::move", desc:"Typed structs with default field values and attached methods using :: separator.", ex:"form Vec2 { x: float = 0.0, y: float = 0.0 }\nq'(self: Vec2 :: dx: float) { self.x += dx } => Vec2::shift\nv := Vec2(3, 4)\nv.shift(2)\n~>> v"},
-  {name:"~>> / <<~ Attributed I/O", cat:"I/O", sig:"~>> <tag, color, end, sep, to, time, repeat, json, pad> expr  |  <<~ <prompt, as, default>", desc:"Signal emitters and receivers with rich channel attributes instead of boring print().", ex:"~>> <tag: \"OK\", color: \"green\", time: true> \"Signal locked\"\n~>> <sep: \" -> \"> (\"earth\", \"qotro\")"},
+  {name:"~>> / <<~ Attributed I/O", cat:"I/O", sig:"~>> <tag, color, end, sep, to, time, repeat, json, pad> expr  |  <<~ <prompt, as, default>", desc:"Signal emitters and receivers with rich channel attributes.", ex:"~>> <tag: \"OK\", color: \"green\", time: true> \"Signal locked\"\n~>> <sep: \" -> \"> (\"alpha\", \"qotro\")"},
   {name:":= / ::= / Destructuring", cat:"Core", sig:"x := 1  |  PI ::= 3.14  |  (a, b) := (10, 20)", desc:"Mutable bindings, immutable constants, compound assignment (+=, -=), and tuple/array destructuring.", ex:"PI ::= 3.14159\n(x, y) := (10, 20)\n~>> \"x=${x}, y=${y}, pi=${PI}\""},
-  {name:"? / ?! / ! Branching", cat:"Core", sig:"? cond { ... } ?! cond2 { ... } ! { ... }", desc:"Clean symbolic branching with short-circuit && and ||.", ex:"x := 15\n? x > 10 && x % 5 == 0 {\n    ~>> \"Match!\"\n} ! {\n    ~>> \"No\"\n}"},
+  {name:"? / ?! / ! Branching", cat:"Core", sig:"? cond { ... } ?! cond2 { ... } ! { ... }", desc:"Symbolic branching with short-circuit && and ||.", ex:"x := 15\n? x > 10 && x % 5 == 0 {\n    ~>> \"Match!\"\n} ! {\n    ~>> \"No\"\n}"},
   {name:"?? Pattern Matching", cat:"Core", sig:"?? val { | 0 => ... | 1..=9 => ... | (a, b) => ... | x ? x > 9 => ... | _ => ... }", desc:"Expression or statement pattern matching with literals, OR-patterns, ranges, tuple destructuring, and guards.", ex:"q'(n) => ?? n {\n    | 0       => \"zero\"\n    | 1 | 2   => \"tiny\"\n    | 3..=9   => \"digit\"\n    | _       => \"big\"\n} => kind\n~>> [kind(0), kind(2), kind(7), kind(42)]"},
   {name:"@ Orbits (Loops)", cat:"Core", sig:"@ cond { ... }  |  @ x <- iter { ... }  |  @ (i, x) <- iter { ... }  |  stop / skip", desc:"Iterate arrays, tuples, O(1) ranges, strings, and maps (key, val).", ex:"@ (i, ch) <- \"Q'OTRO\" {\n    ~>> \"${i}:${ch}\"\n}"},
   {name:"|> / <| / >> Pipelines", cat:"Core", sig:"x |> f |> g(b)  |  f <| x  |  (f >> g)(x)", desc:"Forward pipe, reverse apply, and left-to-right function composition.", ex:"q'(x) => x * 2 => dbl\nq'(x) => x + 1 => inc\nh := dbl >> inc\n~>> (h(5), 5 |> dbl |> inc)"},
-  {name:"guard / trap / fault", cat:"Core", sig:"guard { fault \"boom\" } trap e { ... }", desc:"Structured exceptions supported natively in both VM and ARM64 JIT.", ex:"guard {\n    fault \"core breach\"\n} trap e {\n    ~>> <tag: \"TRAPPED\"> e\n}"},
+  {name:"guard / trap / fault", cat:"Core", sig:"guard { fault \"boom\" } trap e { ... }", desc:"Structured exceptions supported natively in both VM and JIT.", ex:"guard {\n    fault \"core breach\"\n} trap e {\n    ~>> <tag: \"TRAPPED\", color: \"yellow\"> e\n}"},
   {name:"map / filter / reduce / zip", cat:"Collections", sig:"map(arr, fn) | filter(arr, fn) | reduce(arr, init, fn) | zip(a, b) | sort(arr, cmp)", desc:"First-class higher-order functions that work with closures, builtins, and composed functions.", ex:"nums := [1, 2, 3, 4, 5]\nsum := nums |> filter(q'(x) => x % 2 == 1) |> reduce(0, q'(a, b) => a + b)\n~>> sum"},
-  {name:"json_parse / json_stringify", cat:"Files & Net", sig:"json_parse(s) | json_stringify(v) | json_get(s, \"a.b\")", desc:"Full recursive JSON parser and serializer converting between JSON and nested maps/arrays.", ex:"obj := json_parse(\"{\\\"lang\\\":\\\"Q'otro\\\",\\\"ver\\\":1}\")\n~>> obj.lang\n~>> <json: true> obj"},
-  {name:"Pure-C HTTP & Server", cat:"Files & Net", sig:"http_get(url) | http_post(url, body) | http_req(m, u, b, h) | http_listen(port)", desc:"Zero-curl C socket HTTP/1.1 client and built-in HTTP server with chunked transfer and redirect support.", ex:"~>> \"HTTP client & server active (zero curl)\""},
-  {name:"mes / ames / ~>", cat:"Time & Math", sig:"mes(a, b, t) | ames(a, b, x) | a ~> b", desc:"Mesorithm interpolation, antimesorithm remapping, midpoint operator, and 64-bit pure-C math (sin, cos, tan, atan2, pow, exp, log, sqrt).", ex:"~>> (10 ~> 20, mes(10, 20, 0.3), ames(10, 20, 13))"},
-  {name:"Files, KV DB, 2D GFX, GC", cat:"System", sig:"read_file | kv_open | win_open | spawn | gc_stats() | link \"mod.qo\"", desc:"Persistent QKV1 DB, Win32 2D framebuffer, async threads, mark-and-sweep GC, and multi-file QVFS bundling.", ex:"~>> gc_stats()"},
-  {name:"Threads & Channels", cat:"Concurrency", sig:"go(fn, ...) | await(t) | chan() | send(ch, v) | recv(ch) | try_recv(ch) | close_chan(ch)", desc:"True parallel OS threads running isolated Q'otro VMs/ARM64 JIT with lock-safe FIFO channels.", ex:"ch := chan()\nt := go(q'(c, x) { send(c, x * x) }, ch, 12)\nawait(t)\n~>> recv(ch)"},
-  {name:"Standard Library std/", cat:"Stdlib", sig:"link \"std/math.qo\" | \"std/collections.qo\" | \"std/crypto.qo\" | \"std/test.qo\"", desc:"Pure-Q'otro modules auto-resolved and bundled into QVFS standalone binaries.", ex:"link \"std/math.qo\"\n~>> (gcd(48, 18), is_prime(97), factorial(10))"},
-  {name:"Static Type Checker & LSP", cat:"Tooling", sig:"qotro check file.qo  |  qotro lsp", desc:"Compile-time static type checker with carets and a built-in JSON-RPC 2.0 Language Server Protocol engine for VS Code / editors.", ex:"~>> \"Run: qotro check app.qo  or  qotro lsp\""}
+  {name:"Tensors, Linear Algebra & ML", cat:"Data & ML", sig:"t_array(arr) | t_matmul(a, b) | t_solve(A, b) | t_fft(re, im) | std/np.qo | std/nn.qo", desc:"Native 64-bit N-dimensional tensors, GEMM, LU solve, radix-2 FFT, DataFrames (std/df.qo), charts (std/plot.qo), and MLP neural networks (std/nn.qo).", ex:"a := t_array([[1, 2], [3, 4]])\nb := t_array([[5, 6], [7, 8]])\n~>> <tag: \"MATMUL\", color: \"cyan\"> t_tolist(t_matmul(a, b))"},
+  {name:"Computer Vision & QR Codes", cat:"Vision", sig:"img_resize | img_blur | img_edges | img_qr(text, scale) | std/img.qo", desc:"Native image processing (resize, crop, rotate, flip, grayscale, threshold, blur, Sobel edges) and ISO/IEC 18004 QR code generator.", ex:"link \"std/img.qo\"\nqr := img_qr(\"https://qetryz-q.github.io/qotro/\", 1)\n~>> <tag: \"QR\", color: \"green\"> img_size(qr)"},
+  {name:"json_parse / json_stringify", cat:"Files & Net", sig:"json_parse(s) | json_stringify(v) | json_get(s, \"a.b\")", desc:"Full recursive JSON parser and serializer converting between JSON and nested maps/arrays.", ex:"obj := json_parse(\"{\\\"lang\\\":\\\"Q'otro\\\",\\\"ver\\\":1.3}\")\n~>> obj.lang\n~>> <json: true> obj"},
+  {name:"HTTP, Scraping, Queues & Bots", cat:"Files & Net", sig:"http_get | http_post | http_listen | std/httpx.qo | std/scrape.qo | std/queue.qo | std/bot.qo", desc:"Built-in HTTP/1.1 client & server, concurrent client with retries, HTML parser, worker queues, and Telegram Bot API client.", ex:"~>> \"HTTP, scraping, queues, and bot modules ready\""},
+  {name:"mes / ames / ~>", cat:"Time & Math", sig:"mes(a, b, t) | ames(a, b, x) | a ~> b", desc:"Mesorithm interpolation, antimesorithm remapping, midpoint operator, and 64-bit math (sin, cos, tan, atan2, pow, exp, log, sqrt).", ex:"~>> (10 ~> 20, mes(10, 20, 0.3), ames(10, 20, 13))"},
+  {name:"Threads & Channels", cat:"Concurrency", sig:"go(fn, ...) | await(t) | chan() | send(ch, v) | recv(ch) | select(chans, ms)", desc:"Parallel OS threads with isolated runtimes, lock-safe FIFO channels, and multi-channel select.", ex:"ch := chan()\nt := go(q'(c, x) { send(c, x * x) }, ch, 12)\nawait(t)\n~>> recv(ch)"},
+  {name:"Tooling, Formatter & CLI", cat:"Tooling", sig:"qotro check | qotro fmt | qotro lsp | qotro pkg | qotro profile | std/rich.qo", desc:"Static type checker, automatic code formatter, LSP server, package manager, profiler, and terminal UI helpers.", ex:"~>> fmt_code(\"q'(x){^x+1}=>inc\")"}
 ];
 
 const KEYWORDS = new Set(["form","guard","trap","fault","link","stop","skip","true","false","nil","memo","pure","trace","once","retry","state"]);
@@ -166,9 +185,12 @@ const BUILTINS = new Set([
   "kv_open","kv_set","kv_get","kv_has","kv_del","kv_keys",
   "rgb","win_open","win_poll","win_clear","win_color","win_pixel","win_rect","win_circle","win_line","win_text","win_present","win_save",
   "key_down","mouse_x","mouse_y","mouse_down","app_window",
-  "exec","spawn","task_done","task_wait","go","await","chan","send","recv","try_recv","close_chan",
+  "exec","spawn","task_done","task_wait","go","await","chan","send","recv","try_recv","close_chan","select",
   "bit_and","bit_or","bit_xor","bit_not","bit_shl","bit_shr","ord","chr","str_bytes","bytes_str",
-  "args","env","time_ms","sleep","gc_collect","gc_stats"
+  "args","env","time_ms","time_mono_ns","sleep","gc_collect","gc_stats","fmt_code",
+  "t_zeros","t_ones","t_full","t_arange","t_linspace","t_eye","t_rand","t_randn","t_array","t_tolist","t_shape","t_reshape","t_transpose",
+  "t_add","t_sub","t_mul","t_div","t_matmul","t_dot","t_sum","t_mean","t_std","t_min","t_max","t_solve","t_inv","t_det","t_fft","t_relu","t_sigmoid","t_softmax",
+  "img_new","img_resize","img_crop","img_rotate","img_flip","img_grayscale","img_invert","img_threshold","img_blur","img_edges","img_qr","png_encode","png_decode"
 ]);
 
 const codeEl = document.getElementById("code");
@@ -181,10 +203,34 @@ const searchEl = document.getElementById("search");
 const docList = document.getElementById("docList");
 const catsEl = document.getElementById("cats");
 const exSel = document.getElementById("examples");
+const paneEd = document.getElementById("paneEd");
+const toggleOutBtn = document.getElementById("toggleOutBtn");
 let activeCat = "All";
 let examplesMap = {};
 
-function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+
+function ansiToHtml(text){
+  const escText = esc(text);
+  let open = 0;
+  const html = escText.replace(/\x1b\[([0-9;]*)m/g, (_, codes) => {
+    const parts = codes.split(";").filter(Boolean);
+    if(!parts.length || parts.includes("0")){
+      const close = "</span>".repeat(open);
+      open = 0;
+      return close;
+    }
+    const cls = parts.map(c => "ansi-" + c).join(" ");
+    open++;
+    return `<span class="${cls}">`;
+  });
+  return html + "</span>".repeat(open);
+}
+
+toggleOutBtn.onclick = () => {
+  const exp = paneEd.classList.toggle("out-expanded");
+  toggleOutBtn.textContent = exp ? "Collapse" : "Expand";
+};
 
 const TOKEN_RE = /(;;[^\n]*|;\*[\s\S]*?\*;)|("(?:\\.|[^"\\])*")|(q'|~>>|<<~|::=|:=|::|=>|~>|\|>|<\||>>|<-|\?\?|\?!|\.\.=|\.\.|&&|\|\||==|!=|<=|>=|\+=|-=|\*=|\/=|%=|[+\-*/%<>?!@^|]=?)|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
 function highlight(src){
@@ -266,12 +312,13 @@ async function runCode(){
         statSpeed.textContent = `JIT ${k}x faster`;
         statSpeed.style.display = "inline-block";
       }
-      outEl.textContent = `=== ARM64 JIT (${d.jit.ms} ms) ===\n${d.jit.stdout}${d.jit.stderr}\n=== VM (${d.vm.ms} ms) ===\n${d.vm.stdout}${d.vm.stderr}`;
+      outEl.innerHTML = ansiToHtml(`=== JIT (${d.jit.ms} ms) ===\n${d.jit.stdout}${d.jit.stderr}\n=== VM (${d.vm.ms} ms) ===\n${d.vm.stdout}${d.vm.stderr}`);
     } else {
       const cur = d[mode];
       statTime.textContent = `${mode.toUpperCase()}: ${cur.ms} ms`;
       if(cur.stderr && !cur.stdout) outEl.className = "err";
-      outEl.textContent = (cur.stdout || "") + (cur.stderr ? "\n[stderr]\n" + cur.stderr : "") || "(empty output)";
+      const combined = (cur.stdout || "") + (cur.stderr ? "\n[stderr]\n" + cur.stderr : "") || "(empty output)";
+      outEl.innerHTML = ansiToHtml(combined);
     }
   }catch(err){
     outEl.className="err";
@@ -325,7 +372,7 @@ catNames.forEach(c => {
 searchEl.addEventListener("input", renderDocs);
 
 function switchTab(t){
-  document.getElementById("paneEd").classList.toggle("show", t === "ed");
+  paneEd.classList.toggle("show", t === "ed");
   document.getElementById("paneDoc").classList.toggle("show", t === "doc");
   document.getElementById("tabEd").classList.toggle("active", t === "ed");
   document.getElementById("tabDoc").classList.toggle("active", t === "doc");

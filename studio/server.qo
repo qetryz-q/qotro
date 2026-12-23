@@ -1,4 +1,4 @@
-;; Q'otro Studio web server written in pure Q'otro v1.1 (zero Python!)
+;; Q'otro Studio web server (v1.3.0)
 
 q'(flag: str) {
     t0 := time_ms()
@@ -7,7 +7,7 @@ q'(flag: str) {
     ? is_win {
         out_s = exec("qotro.exe ${flag} .studio_tmp.qo < .studio_in.txt 2>&1")
     } ! {
-        out_s = exec("timeout 5 qotro ${flag} .studio_tmp.qo < .studio_in.txt 2>&1")
+        out_s = exec("timeout 10 qotro ${flag} .studio_tmp.qo < .studio_in.txt 2>&1")
     }
     ms := time_ms() - t0
     ^ json_stringify({ stdout: out_s, stderr: "", code: 0, ms: ms })
@@ -17,7 +17,7 @@ srv := http_listen(8765)
 ? srv < 0 {
     ~>> <tag: "ERROR", color: "red"> "Failed to bind 127.0.0.1:8765"
 } ! {
-    ~>> <tag: "STUDIO", color: "cyan"> "Q'otro Studio v1.1 -> http://127.0.0.1:8765"
+    ~>> <tag: "STUDIO", color: "cyan"> "Q'otro Studio v1.3.0 -> http://127.0.0.1:8765"
     ~>> <tag: "GUIDE", color: "green"> "Interactive Guide -> http://127.0.0.1:8765/guide"
     ~>> "Open this URL in your browser (Ctrl+C to stop)"
     @ {
@@ -45,13 +45,12 @@ srv := http_listen(8765)
                 }
                 | "/api/examples" => {
                     ex := {
-                        "alien_showcase.qo": read_file("examples/alien_showcase.qo"),
                         "hello.qo": read_file("examples/hello.qo"),
                         "demo.qo": read_file("examples/demo.qo"),
                         "features.qo": read_file("examples/features.qo"),
                         "batteries.qo": read_file("examples/batteries.qo"),
                         "bounce.qo": read_file("examples/bounce.qo"),
-                        "bench.qo": read_file("examples/bench.qo")
+                        "bench_v130.qo": read_file("benchmarks/bench.qo")
                     }
                     http_send(req, "application/json", json_stringify(ex))
                 }
